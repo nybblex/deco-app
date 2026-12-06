@@ -1,0 +1,14 @@
+# Copiar a terraform.tfvars (no se versiona) y completar.
+
+name_prefix   = "CAMBIAR"            # ej. "mm-apps"; mismo valor que en bootstrap
+region        = "nyc3"
+spaces_region = "nyc3"
+
+ssh_key_names = ["CAMBIAR"]          # nombres tal como figuran en DO > Settings > Security
+admin_cidrs   = ["CAMBIAR/32"]       # tu IP pública
+alert_email   = "CAMBIAR@example.com"
+
+app_domain      = "deco.autoflex.app"
+platform_domain = "ops.autoflex.app"
+
+media_cors_origins = []              # ej. ["https://*.deco.autoflex.app"] cuando haya front

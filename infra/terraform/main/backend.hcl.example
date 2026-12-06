@@ -1,0 +1,16 @@
+# Copiar a backend.hcl (no se versiona) y completar.
+# terraform init -backend-config=backend.hcl
+
+bucket = "CAMBIAR-tfstate"            # output state_bucket del bootstrap
+key    = "deco-eventos/main.tfstate"
+region = "us-east-1"                  # requerido por el backend S3; Spaces lo ignora
+
+endpoints = {
+  s3 = "https://nyc3.digitaloceanspaces.com"
+}
+
+skip_credentials_validation = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_region_validation      = true
+skip_s3_checksum            = true

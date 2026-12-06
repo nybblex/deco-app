@@ -1,0 +1,74 @@
+# infra/
+
+Infraestructura de Deco Eventos y de la plataforma compartida en DigitalOcean.
+Plan completo y decisiones: `INFRA-fase1.md` (proyecto en Claude).
+
+```
+terraform/bootstrap/   bucket del state (una vez, state local)
+terraform/main/        VPC, droplets, firewalls, DNS, Spaces, alertas, proyectos
+cloud-init/            bootstrap común de droplets (plantilla de Terraform)
+checks/                chequeos que tienen que pasar antes de seguir
+```
+
+## Regla de oro
+
+Nada se crea ni se cambia a mano en la consola de DO. Todo pasa por `terraform plan` → `terraform apply`.
+
+## Requisitos
+
+- Terraform >= 1.6 (u OpenTofu).
+- En DO: un token de API (lectura y escritura) y un par de keys de Spaces.
+- Las claves SSH que vas a usar, cargadas en DO > Settings > Security.
+
+```bash
+export DIGITALOCEAN_TOKEN=...
+export SPACES_ACCESS_KEY_ID=...
+export SPACES_SECRET_ACCESS_KEY=...
+# el backend S3 del state usa las mismas keys de Spaces:
+export AWS_ACCESS_KEY_ID=$SPACES_ACCESS_KEY_ID
+export AWS_SECRET_ACCESS_KEY=$SPACES_SECRET_ACCESS_KEY
+```
+
+## Paso 1 — Bootstrap (una vez)
+
+```bash
+cd infra/terraform/bootstrap
+terraform init
+terraform apply -var name_prefix=<prefijo>
+```
+
+**Chequeo:** el bucket `<prefijo>-tfstate` existe en Spaces con versionado activo.
+
+## Paso 2 — Main
+
+```bash
+cd infra/terraform/main
+cp backend.hcl.example backend.hcl          # completar bucket
+cp terraform.tfvars.example terraform.tfvars # completar valores
+terraform init -backend-config=backend.hcl
+terraform validate
+terraform plan -out tfplan
+terraform apply tfplan
+```
+
+Después, una sola vez: delegar las zonas `app_domain` y `platform_domain` a
+`ns1/ns2/ns3.digitalocean.com` (en Namecheap, o con registros NS en la zona padre).
+
+**Chequeos:**
+1. `terraform plan` vuelve a dar "No changes".
+2. Esperar 2–3 minutos (cloud-init) y correr:
+   ```bash
+   ./infra/checks/bootstrap.sh $(terraform -chdir=infra/terraform/main output -raw platform_ipv4) platform
+   ./infra/checks/bootstrap.sh $(terraform -chdir=infra/terraform/main output -raw deco_ipv4) deco
+   ```
+3. `dig +short hatchet.<platform_domain>` devuelve la IP de plataforma.
+
+## Notas
+
+- `lifecycle.ignore_changes` en los droplets: cambiar cloud-init, claves o imagen
+  no recrea droplets en producción. Para aplicar un cambio de cloud-init a un
+  droplet existente, se hace por SSH (o se recrea a propósito con `-replace`).
+- Los buckets tienen `prevent_destroy`: `terraform destroy` falla a propósito
+  mientras existan. Para bajar todo de verdad hay que sacar esa línea primero.
+- Resize del droplet de Deco para el MVP: cambiar `deco_size` y aplicar
+  (apaga el droplet unos minutos).

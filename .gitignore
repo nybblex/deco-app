@@ -1,0 +1,15 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+terraform.tfvars
+backend.hcl
+.terraform.tfstate.lock.info
+
+# Secretos
+.env
+.env.*
+!.env.example
+*.pem
