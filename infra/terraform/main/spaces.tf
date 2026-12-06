@@ -1,6 +1,6 @@
 # Backups de todas las bases (prefijo por app). Retención por lifecycle.
 resource "digitalocean_spaces_bucket" "backups" {
-  name   = "${var.name_prefix}-backups"
+  name   = "${var.name_prefix}-infra-backups"
   region = var.spaces_region
   acl    = "private"
 
