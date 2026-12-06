@@ -72,3 +72,19 @@ Después, una sola vez: delegar las zonas `app_domain` y `platform_domain` a
   mientras existan. Para bajar todo de verdad hay que sacar esa línea primero.
 - Resize del droplet de Deco para el MVP: cambiar `deco_size` y aplicar
   (apaga el droplet unos minutos).
+
+## Paso 5 — Plataforma (Hatchet Lite + Postgres + Uptime Kuma)
+
+```
+platform/   compose.yml, Caddyfile, .env.example
+caddy/      Dockerfile de Caddy con plugin DNS de DigitalOcean
+scripts/push-platform.sh   sube y levanta el stack
+checks/platform.sh         contenedores, HTTPS, gRPC por la VPC
+checks/hatchet-ping/       worker de prueba desde el droplet de Deco
+```
+
+1. `cp infra/platform/.env.example ~/.config/deco/platform.env` y completarlo (chmod 600).
+2. `./infra/scripts/push-platform.sh`
+3. `./infra/checks/platform.sh`
+4. Dashboard: crear el tenant `deco-eventos` y un API token.
+5. `./infra/checks/hatchet-ping/run.sh`

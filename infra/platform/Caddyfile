@@ -1,0 +1,31 @@
+{
+	email {$ACME_EMAIL}
+	# Todos los certificados salen por DNS-01: sirve también para grpc.,
+	# que resuelve a la IP privada y no es alcanzable desde Internet.
+	acme_dns digitalocean {$DO_DNS_TOKEN}
+}
+
+# Dashboard + API REST de Hatchet
+hatchet.{$PLATFORM_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy hatchet-lite:8888
+}
+
+# Uptime Kuma
+status.{$PLATFORM_DOMAIN} {
+	reverse_proxy uptime-kuma:3001
+}
+
+# gRPC del engine de Hatchet (workers de las apps, por la VPC).
+# El puerto 7443 se publica solo en la IP privada (ver compose.yml)
+# y el firewall de DO lo limita al tag hatchet-worker.
+grpc.{$PLATFORM_DOMAIN}:7443 {
+	reverse_proxy h2c://hatchet-lite:7077 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+			keepalive 60s
+		}
+	}
+}
