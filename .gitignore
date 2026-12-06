@@ -13,3 +13,39 @@ backend.hcl
 .env.*
 !.env.example
 *.pem
+*.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/
+*.pyd
+*.so
+
+# Node
+node_modules/
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+*.swp
+*.swo
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# Coverage
+.coverage
+htmlcov/
