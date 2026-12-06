@@ -20,5 +20,5 @@ printf '%s' "$HATCHET_CLIENT_TOKEN" | ssh deploy@"$DECO" '
     -e HATCHET_CLIENT_TLS_STRATEGY=tls \
     -v /tmp/infra-ping.py:/app/ping.py:ro \
     python:3.12-slim \
-    sh -c "pip install -q --root-user-action=ignore hatchet-sdk && python /app/ping.py"
+    sh -c "pip install -q --root-user-action=ignore --disable-pip-version-check hatchet-sdk==2.0.2 && python /app/ping.py"
 '
