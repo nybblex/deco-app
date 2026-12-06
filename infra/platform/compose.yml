@@ -71,6 +71,9 @@ services:
       SERVER_AUTH_COOKIE_DOMAIN: hatchet.${PLATFORM_DOMAIN}
       SERVER_AUTH_COOKIE_INSECURE: "f"
       # Nunca SERVER_AUTH_SET_EMAIL_VERIFIED en una instancia pública.
+      SERVER_ALLOW_SIGNUP: "f"
+      # Retención de runs: 7 días (aplica a tenants nuevos)
+      SERVER_LIMITS_DEFAULT_TENANT_RETENTION_PERIOD: 168h
 
       # gRPC: el engine escucha sin TLS adentro de la red de Docker;
       # el TLS lo pone Caddy en grpc.<dominio>:7443. Esta dirección queda
