@@ -37,6 +37,12 @@ variable "deco_size" {
   default     = "s-1vcpu-2gb"
 }
 
+variable "deco_test_size" {
+  description = "Droplet del ambiente de test de Deco"
+  type        = string
+  default     = "s-1vcpu-2gb"
+}
+
 variable "ssh_key_names" {
   description = "Nombres de claves SSH ya cargadas en la cuenta de DO (se usan para root inicial y para el usuario deploy)"
   type        = list(string)

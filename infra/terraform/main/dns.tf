@@ -28,6 +28,24 @@ resource "digitalocean_record" "app_wildcard" {
   ttl    = 300
 }
 
+# --- App, ambiente de test: test.app_domain + *.test.app_domain ---
+
+resource "digitalocean_record" "app_test" {
+  domain = digitalocean_domain.app.id
+  type   = "A"
+  name   = "test"
+  value  = digitalocean_droplet.deco_test.ipv4_address
+  ttl    = 300
+}
+
+resource "digitalocean_record" "app_test_wildcard" {
+  domain = digitalocean_domain.app.id
+  type   = "A"
+  name   = "*.test"
+  value  = digitalocean_droplet.deco_test.ipv4_address
+  ttl    = 300
+}
+
 # --- Plataforma ---
 
 resource "digitalocean_record" "hatchet" {

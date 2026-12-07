@@ -22,6 +22,7 @@ resource "digitalocean_project" "deco" {
 
   resources = [
     digitalocean_droplet.deco.urn,
+    digitalocean_droplet.deco_test.urn,
     digitalocean_domain.app.urn,
     digitalocean_spaces_bucket.deco_media.urn,
   ]

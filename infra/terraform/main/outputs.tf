@@ -14,6 +14,14 @@ output "deco_private_ipv4" {
   value = digitalocean_droplet.deco.ipv4_address_private
 }
 
+output "deco_test_ipv4" {
+  value = digitalocean_droplet.deco_test.ipv4_address
+}
+
+output "deco_test_private_ipv4" {
+  value = digitalocean_droplet.deco_test.ipv4_address_private
+}
+
 output "spaces_endpoint" {
   value = "https://${var.spaces_region}.digitaloceanspaces.com"
 }
@@ -32,8 +40,9 @@ output "hatchet_grpc_address" {
 
 output "ssh" {
   value = {
-    platform = "ssh deploy@${digitalocean_droplet.platform.ipv4_address}"
-    deco     = "ssh deploy@${digitalocean_droplet.deco.ipv4_address}"
+    platform  = "ssh deploy@${digitalocean_droplet.platform.ipv4_address}"
+    deco      = "ssh deploy@${digitalocean_droplet.deco.ipv4_address}"
+    deco-test = "ssh deploy@${digitalocean_droplet.deco_test.ipv4_address}"
   }
 }
 

@@ -52,3 +52,27 @@ resource "digitalocean_droplet" "deco" {
     ignore_changes = [user_data, ssh_keys, image]
   }
 }
+
+# Ambiente de TEST de Deco: mismo patrón que producción. Los tags le aplican el
+# firewall de deco y el acceso al gRPC de Hatchet. Sin alertas ni backups.
+resource "digitalocean_droplet" "deco_test" {
+  name       = "deco-test"
+  image      = var.droplet_image
+  region     = var.region
+  size       = var.deco_test_size
+  vpc_uuid   = digitalocean_vpc.main.id
+  ssh_keys   = local.ssh_key_ids
+  monitoring = true
+  ipv6       = true
+  tags       = [digitalocean_tag.deco_app.name, digitalocean_tag.hatchet_worker.name]
+
+  user_data = templatefile("${path.module}/../../cloud-init/base.yaml.tftpl", {
+    hostname        = "deco-test"
+    stack_dir       = "deco"
+    ssh_public_keys = local.ssh_public_keys
+  })
+
+  lifecycle {
+    ignore_changes = [user_data, ssh_keys, image]
+  }
+}
