@@ -1,0 +1,11 @@
+[Unit]
+Description=Backup diario de Postgres (%i)
+
+[Timer]
+# 06:00 UTC = 03:00 en Argentina
+OnCalendar=*-*-* 06:00:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

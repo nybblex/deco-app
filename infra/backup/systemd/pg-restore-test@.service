@@ -1,0 +1,11 @@
+[Unit]
+Description=Prueba de restore del último backup de Postgres (%i)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+ExecStart=/srv/backup/pg-restore-test.sh %i
+Nice=10

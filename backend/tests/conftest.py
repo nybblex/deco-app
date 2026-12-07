@@ -70,7 +70,10 @@ def pg():
         yield _local(admin_url)
         return
 
-    from testcontainers.postgres import PostgresContainer
+    try:
+        from testcontainers.community.postgres import PostgresContainer
+    except ImportError:  # versiones anteriores de testcontainers
+        from testcontainers.postgres import PostgresContainer
 
     container = (
         PostgresContainer("pgvector/pgvector:pg16", username="postgres", password="postgres", dbname="app")

@@ -124,3 +124,23 @@ TEST_PG_ADMIN_URL=... uv run pytest              # o sin la variable, con Docker
 ```
 Tablas de negocio: `tenant_id_column()` + `enable_tenant_rls()` de `app/db/migration_helpers.py`.
 Migraciones siempre compatibles hacia atrás (expand → contract).
+
+## Paso 7 — Backups y prueba de restore
+
+```
+terraform/main/backups.tf        keys de Spaces por droplet, solo para el bucket de backups
+backup/pg-backup.sh              pg_dump -Fc → verifica → sube con sha256 (timer diario 06:00 UTC)
+backup/pg-restore-test.sh        restaura el último en un Postgres temporal y valida (timer mensual)
+backup/{deco,platform}.conf      qué base y a qué prefijo
+backup/systemd/                  units pg-backup@ y pg-restore-test@
+scripts/install-backups.sh       instala en el droplet y corre el primer backup
+checks/backups.sh                timers, edad del último backup, presencia en Spaces, último restore
+```
+
+En Spaces: `autoflex-infra-backups/<stack>/<db>/<db>-<fecha>.dump` (+ `.sha256`), 14 días.
+
+Restaurar de verdad (desastre), en el droplet:
+```bash
+. /srv/backup/lib.sh deco && s3 cp s3://$BACKUP_S3_BUCKET/deco/app/<archivo>.dump /data/restore.dump
+docker compose -f /srv/deco/compose.yml exec -T postgres pg_restore -U postgres -d app --clean --if-exists < /var/lib/pg-backup/deco/restore.dump
+```

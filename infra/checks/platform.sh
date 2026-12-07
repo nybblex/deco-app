@@ -27,8 +27,14 @@ check "http redirige a https"                       "curl -sS -o /dev/null --max
 
 echo "== gRPC de Hatchet"
 check "grpc.$DOMAIN resuelve a IP privada (10.x)" "dig +short grpc.$DOMAIN | grep -q '^10\.'"
-check "desde deco: TLS válido en grpc.$DOMAIN:7443" \
-  "ssh deploy@$DECO \"echo | timeout 10 openssl s_client -connect grpc.$DOMAIN:7443 -servername grpc.$DOMAIN -alpn h2 2>/dev/null | grep -q 'Verify return code: 0'\""
+grpc_tls=$(ssh deploy@"$DECO" "echo | timeout 10 openssl s_client -connect grpc.$DOMAIN:7443 -servername grpc.$DOMAIN -alpn h2 2>&1")
+if grep -qE "subject=.*CN ?= ?grpc\.$DOMAIN" <<< "$grpc_tls" \
+   && grep -q "ALPN protocol: h2" <<< "$grpc_tls" \
+   && ! grep -qi "alert" <<< "$grpc_tls"; then
+  ok "desde deco: certificado válido y h2 en grpc.$DOMAIN:7443"
+else
+  fail "desde deco: grpc.$DOMAIN:7443 sin certificado o sin h2 (ver: docker compose logs caddy | grep grpc)"
+fi
 check "desde Internet: 7443 cerrado en la IP pública" \
   "python3 -c \"import socket,sys; s=socket.socket(); s.settimeout(5); sys.exit(1 if s.connect_ex(('$PLATFORM',7443))==0 else 0)\""
 

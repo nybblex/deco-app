@@ -1,4 +1,6 @@
--- init.sql — base `app` de Deco Eventos. Idempotente: se puede correr N veces.
+-- init.sql — bootstrap de la base `app` de Deco Eventos, UNA vez por ambiente.
+-- Solo lo que necesita superusuario: roles, contraseñas, dueño de la base y extensiones.
+-- El resto del schema lo maneja Alembic. Idempotente: se puede correr N veces.
 -- Lo corre infra/scripts/db-init.sh como superusuario (postgres). Las contraseñas
 -- llegan por variables de entorno (no por línea de comandos):
 --   APP_OWNER_PASSWORD, APP_RW_PASSWORD, APP_RO_PASSWORD
@@ -62,48 +64,12 @@ CREATE EXTENSION IF NOT EXISTS citext;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO app_owner, app_rw, app_ro;
 
--- -------------------------------------------------- schemas por módulo
-SELECT format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION app_owner', s)
-FROM unnest(ARRAY['platform','catalog','availability','quoting','messaging','agent','decisions','ai','ops']) AS s
-\gexec
-
-SELECT format($f$
-  ALTER SCHEMA %1$I OWNER TO app_owner;
-  GRANT USAGE ON SCHEMA %1$I TO app_rw, app_ro;
-  GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %1$I TO app_rw;
-  GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %1$I TO app_rw;
-  GRANT SELECT ON ALL TABLES IN SCHEMA %1$I TO app_ro;
-  ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA %1$I
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_rw;
-  ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA %1$I
-    GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO app_rw;
-  ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA %1$I
-    GRANT EXECUTE ON FUNCTIONS TO app_rw, app_ro;
-  ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA %1$I
-    GRANT SELECT ON TABLES TO app_ro;
-$f$, s)
-FROM unnest(ARRAY['platform','catalog','availability','quoting','messaging','agent','decisions','ai','ops']) AS s
-\gexec
-
 -- search_path común: los módulos se referencian con schema explícito (catalog.items),
 -- public queda para los tipos de las extensiones (vector, citext).
 ALTER ROLE app_owner IN DATABASE app SET search_path = public;
 ALTER ROLE app_rw    IN DATABASE app SET search_path = public;
 ALTER ROLE app_ro    IN DATABASE app SET search_path = public;
 
--- ------------------------------------------------------ helper de tenant
--- La app hace, por transacción: SELECT set_config('app.tenant_id', '<uuid>', true)
--- Sin tenant seteado devuelve NULL → las policies no matchean ninguna fila.
-CREATE OR REPLACE FUNCTION platform.current_tenant_id() RETURNS uuid
-LANGUAGE sql STABLE PARALLEL SAFE
-AS $$ SELECT nullif(current_setting('app.tenant_id', true), '')::uuid $$;
-
-ALTER FUNCTION platform.current_tenant_id() OWNER TO app_owner;
-GRANT EXECUTE ON FUNCTION platform.current_tenant_id() TO app_rw, app_ro;
-
--- Convención para cada tabla de negocio (la aplican las migraciones):
---   tenant_id uuid NOT NULL DEFAULT platform.current_tenant_id()
---   ALTER TABLE ... ENABLE ROW LEVEL SECURITY;
---   ALTER TABLE ... FORCE ROW LEVEL SECURITY;
---   CREATE POLICY tenant_isolation ON ... USING (tenant_id = platform.current_tenant_id())
---                                        WITH CHECK (tenant_id = platform.current_tenant_id());
+-- ----------------------------------------------------------------------
+-- Todo lo demás (schemas por módulo, permisos, helper de tenant, tablas, RLS)
+-- vive en las migraciones de Alembic (backend/migrations), que corren como app_owner.
