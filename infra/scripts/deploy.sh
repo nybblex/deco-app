@@ -54,25 +54,33 @@ EOF
 remote "$NEW_IMAGE" <<'EOF' || die "No se pudo bajar $NEW_IMAGE. ¿Existe? (build-backend.sh lo sube)"
 set -euo pipefail
 cd /srv/deco
-BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env pull --quiet api
+BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env pull --quiet api </dev/null
 echo "pull OK"
 EOF
 
 # ------------------------------------------------------------------ 3
 step "3/6 migraciones pendientes"
-# La salida de alembic: "<rev> (head)". Los logs van a stderr.
-mig="$(remote "$NEW_IMAGE" <<'EOF'
+# Imprime "<current> <heads>" (current = "ninguna" si la base no tiene migraciones).
+# La salida de alembic es "<rev> (head)"; los logs van a stderr.
+# OJO: el script remoto llega por stdin (bash -s); todo `docker compose run/exec` adentro
+# lleva </dev/null para no tragarse el resto del script.
+alembic_state() {
+  remote "$1" <<'EOF'
 set -euo pipefail
 cd /srv/deco
-dc() { BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env "${@:2}"; }
-current=$(dc "$1" run --rm -T migrate alembic current 2>/tmp/deco-alembic.err | awk 'NF{print $1; exit}') \
-  || { cat /tmp/deco-alembic.err >&2; exit 1; }
-heads=$(dc "$1" run --rm -T migrate alembic heads 2>/tmp/deco-alembic.err | awk 'NF{print $1}' | paste -sd, -) \
-  || { cat /tmp/deco-alembic.err >&2; exit 1; }
+dc() { BACKEND_IMAGE="$IMG" docker compose --env-file .env --env-file release.env "$@" </dev/null; }
+IMG="$1"
+current=$(dc run --rm -T migrate alembic current 2>/tmp/deco-alembic.err | awk 'NF{print $1; exit}') \
+  || { tail -n 20 /tmp/deco-alembic.err >&2; exit 1; }
+heads=$(dc run --rm -T migrate alembic heads 2>/tmp/deco-alembic.err | awk 'NF{print $1}' | paste -sd, -) \
+  || { tail -n 20 /tmp/deco-alembic.err >&2; exit 1; }
+[ -n "$heads" ] || { echo "alembic heads no devolvió nada" >&2; exit 1; }
 echo "${current:-ninguna} ${heads}"
 EOF
-)" || die "No pude leer el estado de Alembic (alembic current/heads con la imagen nueva)."
+}
+mig="$(alembic_state "$NEW_IMAGE")" || die "No pude leer el estado de Alembic (alembic current/heads con la imagen nueva)."
 read -r MIG_CURRENT MIG_HEADS <<< "$mig"
+[ -n "${MIG_CURRENT:-}" ] && [ -n "${MIG_HEADS:-}" ] || die "Estado de Alembic ilegible: '$mig'"
 echo "Base: $MIG_CURRENT   Imagen nueva: $MIG_HEADS"
 
 if [ "$MIG_CURRENT" = "$MIG_HEADS" ]; then
@@ -90,7 +98,7 @@ step "4/6 migrate (alembic upgrade head)"
 remote "$NEW_IMAGE" <<'EOF' || die "La migración falló. No se cambió la versión: la anterior (${PREV_IMAGE:-ninguna}) sigue corriendo."
 set -euo pipefail
 cd /srv/deco
-BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env run --rm -T migrate
+BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env run --rm -T migrate </dev/null
 EOF
 
 # ------------------------------------------------------------------ 5 y 6
@@ -127,8 +135,10 @@ if [ -z "$written" ] || [ "$written" = "$placeholder" ]; then
   exit 1
 fi
 
-dc() { docker compose --env-file .env --env-file release.env "$@"; }
-dc up -d --build --remove-orphans proxy api worker
+dc() { docker compose --env-file .env --env-file release.env "$@" </dev/null; }
+# Sin --build: la imagen de Caddy se construye solo si no existe. Si cambia
+# infra/caddy/Dockerfile, borrar la imagen (docker image rm deco-caddy:local) y redeployar.
+dc up -d --remove-orphans proxy api worker
 # El Caddyfile se monta como archivo: recargarlo por si cambió.
 dc exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 dc ps
