@@ -1,0 +1,94 @@
+# Stack local de Deco: mismo camino que producción
+# (init.sql como superusuario → Alembic como app_owner → api/worker como app_rw).
+#
+# ⚠️  Las contraseñas de este archivo son SOLO de desarrollo. Nunca se usan fuera de tu máquina.
+#
+#   docker compose -f compose.dev.yml up --build -d          # postgres + migrate + api
+#   docker compose -f compose.dev.yml --profile worker up -d  # + worker (necesita HATCHET_CLIENT_TOKEN)
+#   docker compose -f compose.dev.yml down                    # agregar -v para borrar la base
+#
+# Puertos en el host (solo 127.0.0.1): DECO_PG_PORT (5432) y DECO_API_PORT (8000).
+
+name: deco-dev
+
+x-backend: &backend
+  image: deco-backend:dev
+  build:
+    context: ./backend
+    args:
+      APP_VERSION: dev
+  environment: &backend-env
+    APP_ENV: dev
+    DATABASE_URL: postgresql+psycopg://app_rw:rw-dev@postgres:5432/app
+    HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: app
+    ports:
+      - "127.0.0.1:${DECO_PG_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Bootstrap como superusuario (roles, contraseñas, extensiones). Idempotente; corre y termina.
+  db-init:
+    image: pgvector/pgvector:pg16
+    command: ["psql", "-X", "-h", "postgres", "-U", "postgres", "-d", "app", "-f", "/opt/db/init.sql"]
+    environment:
+      PGPASSWORD: postgres
+      APP_OWNER_PASSWORD: owner-dev
+      APP_RW_PASSWORD: rw-dev
+      APP_RO_PASSWORD: ro-dev
+    volumes:
+      - ./infra/db:/opt/db:ro
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      ALEMBIC_DATABASE_URL: postgresql+psycopg://app_owner:owner-dev@postgres:5432/app
+    restart: "no"
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${DECO_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    profiles: ["worker"]
+    command: ["python", "-m", "app.workers.main"]
+    environment:
+      <<: *backend-env
+      WORKER_SLOTS: "10"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:

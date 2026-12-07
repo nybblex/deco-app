@@ -1,0 +1,94 @@
+# Backend de Deco
+
+FastAPI + Postgres (RLS por tenant) + workers de Hatchet. Una sola imagen Docker para
+`api`, `worker` y `migrate`.
+
+## Estructura
+
+```
+backend/
+  app/
+    main.py               create_app(); `uvicorn app.main:app`
+    core/config.py        Settings (solo variables de entorno)
+    core/db.py            engine async, tenant_session(), expected_migration_head()
+    api/health.py         GET /health y GET /health/deep
+    workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
+    workers/main.py       worker deco-worker: `python -m app.workers.main`
+    db/migration_helpers.py  helpers para migraciones (RLS, permisos)
+  migrations/             Alembic (versiones en platform.alembic_version)
+  tests/                  pytest contra Postgres real (testcontainers)
+  Dockerfile
+```
+
+## Variables de entorno
+
+| Variable | Quién la usa | Descripción |
+|---|---|---|
+| `DATABASE_URL` | api, worker | **Obligatoria.** Rol `app_rw`. Ej.: `postgresql+psycopg://app_rw:...@host:5432/app` |
+| `ALEMBIC_DATABASE_URL` | migrate | Rol `app_owner`. Solo para `alembic upgrade head`. |
+| `HATCHET_CLIENT_TOKEN` | api, worker | Token del tenant de Hatchet. Sin token la API arranca, pero `/health/deep` da 503 y el worker no inicia. |
+| `APP_ENV` | api | `dev` (default), `prod`… En `prod` no se publican `/docs` ni `/openapi.json`. |
+| `APP_VERSION` | api | Versión que reporta `/health`. En la imagen sale del build arg `APP_VERSION`. |
+
+Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo el worker).
+
+## Reglas
+
+- **La app usa siempre `app_rw`**: no es dueño de nada y no tiene `BYPASSRLS`, así que RLS aplica siempre.
+- **Las migraciones usan `app_owner`** (`ALEMBIC_DATABASE_URL`), nunca la app.
+- **Las consultas de negocio van en `tenant_session(tenant_id)`**: abre una transacción y fija
+  `app.tenant_id` (local a la transacción). Fuera de ella las tablas con RLS no devuelven filas.
+
+  ```python
+  from app.core.db import tenant_session
+
+  async with tenant_session(tenant_id) as s:
+      rows = (await s.execute(text("SELECT ... FROM catalog.items"))).all()
+  ```
+- **`/health` da 503 si la base no está en la migración del código** (head de Alembic). Un deploy
+  cuyo `migrate` no corrió no pasa el health check.
+
+## Health checks
+
+- `GET /health`: conexión como `app_rw` y migración. Respuesta:
+  `{status, version, env, db: {ok, user, migration, expected_migration, ms}}`; 503 si algo falla
+  (`db.error` trae solo el tipo de la excepción).
+- `GET /health/deep`: lo mismo + `hatchet`, que dispara la tarea `deco-ping` y espera `pong` (15 s).
+  Necesita un worker corriendo. 503 si algo falla.
+
+## Tests
+
+Necesitan Docker (levantan `pgvector/pgvector:pg16` con testcontainers):
+
+```bash
+cd backend
+uv sync
+uv run pytest
+```
+
+Sin Docker: `TEST_PG_ADMIN_URL=postgresql://postgres@host:port/postgres` contra un servidor
+descartable (ver `tests/conftest.py`).
+
+## Stack local
+
+Desde la raíz del repo; mismo camino que producción (`init.sql` → `alembic upgrade head` → api):
+
+```bash
+docker compose -f compose.dev.yml up --build -d
+curl -s localhost:8000/health
+docker compose -f compose.dev.yml down        # -v para borrar la base
+```
+
+- Si 5432 u 8000 están ocupados: `DECO_PG_PORT=55432 DECO_API_PORT=18000 docker compose ...`.
+- Worker (necesita Hatchet):
+  `HATCHET_CLIENT_TOKEN=... docker compose -f compose.dev.yml --profile worker up -d`.
+- `/health/deep` da 503 sin Hatchet: es lo esperado en local.
+- Las contraseñas de `compose.dev.yml` son solo de desarrollo.
+
+## Migraciones
+
+```bash
+export ALEMBIC_DATABASE_URL=postgresql+psycopg://app_owner:...@host:5432/app
+uv run alembic upgrade head
+uv run alembic revision -m "descripción"   # nueva migración en migrations/versions/
+```
