@@ -1,9 +1,81 @@
-# Droplet de Deco Eventos. Vive en /srv/deco; secretos en /srv/deco/.env (ver .env.example).
-# Paso 6: solo Postgres. proxy, api, worker, agent-worker y migrate se suman en el paso 8.
+# Droplet de Deco Eventos (prod y test usan este mismo archivo). Vive en /srv/deco.
+#   .env          secretos del ambiente (lo sube push-deco.sh)
+#   release.env   BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha> (lo escribe deploy.sh)
+# Siempre: docker compose --env-file .env --env-file release.env ...
+#
+# BACKEND_IMAGE tiene default en vez de `:?` a propósito: compose interpola TODO el archivo,
+# y los backups (pg-backup.sh) y los comandos a mano solo cargan .env. Con `:?` fallarían
+# aunque solo toquen postgres. La guardia está en deploy.sh y checks/deco-app.sh, que
+# cortan si release.env no tiene una imagen real. El placeholder no existe en GHCR.
 
 name: deco
 
+x-backend: &backend
+  image: ${BACKEND_IMAGE:-ghcr.io/nybblex/deco-backend:sin-release}
+  restart: unless-stopped
+
 services:
+  proxy:
+    build:
+      context: ../caddy
+    image: deco-caddy:local
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?falta APP_DOMAIN}
+      APP_ENV: ${APP_ENV:?falta APP_ENV}
+      ACME_EMAIL: ${ACME_EMAIL:?falta ACME_EMAIL}
+      DO_DNS_TOKEN: ${DO_DNS_TOKEN:?falta DO_DNS_TOKEN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    mem_limit: 128m
+
+  api:
+    <<: *backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://app_rw:${APP_RW_PASSWORD:?falta APP_RW_PASSWORD}@postgres:5432/app
+      APP_ENV: ${APP_ENV:?falta APP_ENV}
+      HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+    # Sin puertos publicados: entra solo por el proxy.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 384m
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.workers.main"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://app_rw:${APP_RW_PASSWORD:?falta APP_RW_PASSWORD}@postgres:5432/app
+      HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+      WORKER_SLOTS: "5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 384m
+
+  # Solo con `docker compose run --rm migrate` (lo hace deploy.sh).
+  migrate:
+    <<: *backend
+    profiles: ["migrate"]
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      ALEMBIC_DATABASE_URL: postgresql+psycopg://app_owner:${APP_OWNER_PASSWORD:?falta APP_OWNER_PASSWORD}@postgres:5432/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: pgvector/pgvector:pg16
     restart: unless-stopped
@@ -44,3 +116,5 @@ services:
 
 volumes:
   postgres_data:
+  caddy_data:
+  caddy_config:

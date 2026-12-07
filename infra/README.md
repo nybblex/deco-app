@@ -101,9 +101,11 @@ checks/deco-db.sh       exposición, login de roles y test de RLS
 ```
 
 1. `cp infra/deco/.env.example ~/.config/deco/deco.env`, completar (chmod 600).
-2. `./infra/scripts/push-deco.sh`
-3. `./infra/scripts/db-init.sh`
-4. `./infra/checks/deco-db.sh`
+2. `./infra/scripts/push-deco.sh prod`
+3. `./infra/scripts/db-init.sh prod`
+4. `./infra/checks/deco-db.sh prod`
+
+(Desde el paso 8 todos los scripts de Deco reciben el ambiente: ver "Ambientes y deploy".)
 
 Entrar a la base desde tu máquina: `ssh -N -L 5433:127.0.0.1:5432 deploy@<deco_ipv4>` y conectar a `localhost:5433`.
 
@@ -112,9 +114,10 @@ Entrar a la base desde tu máquina: `ssh -N -L 5433:127.0.0.1:5432 deploy@<deco_
 | Dónde | Qué | Quién lo corre |
 |---|---|---|
 | `infra/db/init.sql` | Roles, contraseñas, dueño de la base, extensiones (necesitan superusuario) | `scripts/db-init.sh`, una vez por ambiente (y para rotar contraseñas) |
-| `backend/migrations/` (Alembic) | **Todo lo demás**: schemas, permisos, funciones, tablas, índices, RLS | `scripts/db-migrate.sh` (por ahora); en el paso 8, el contenedor `migrate` del deploy |
+| `backend/migrations/` (Alembic) | **Todo lo demás**: schemas, permisos, funciones, tablas, índices, RLS | el contenedor `migrate` dentro de `scripts/deploy.sh` |
 
-Ambiente nuevo: `db-init.sh` → `db-migrate.sh` → `checks/deco-db.sh`.
+Ambiente nuevo: `push-deco.sh <env>` → `db-init.sh <env>` → `deploy.sh <env> <sha>` → `checks/deco-db.sh <env>`.
+`scripts/db-migrate.sh <env> [comando]` queda para inspeccionar por túnel SSH (`current`, `history`).
 
 Migración nueva:
 ```bash
@@ -144,3 +147,91 @@ Restaurar de verdad (desastre), en el droplet:
 . /srv/backup/lib.sh deco && s3 cp s3://$BACKUP_S3_BUCKET/deco/app/<archivo>.dump /data/restore.dump
 docker compose -f /srv/deco/compose.yml exec -T postgres pg_restore -U postgres -d app --clean --if-exists < /var/lib/pg-backup/deco/restore.dump
 ```
+
+## Paso 8 — Ambientes y deploy
+
+```
+deco/compose.yml           postgres + proxy (Caddy) + api + worker + migrate (profile)
+deco/Caddyfile             dominio del ambiente + wildcard de tenants, por DNS-01
+scripts/lib/env.sh         selección de ambiente (prod | test): HOST, ENV_FILE, APP_DOMAIN
+scripts/build-backend.sh   imagen linux/amd64 → ghcr.io/nybblex/deco-backend:<sha>
+scripts/deploy.sh          deploy de una imagen a un ambiente
+checks/deco-app.sh         contenedores, HTTPS, wildcard, health checks, versión
+```
+
+### Ambientes
+
+| Ambiente | Droplet (`terraform output`) | `.env` local | Dominio | Backups |
+|---|---|---|---|---|
+| `prod` | `deco_ipv4` | `~/.config/deco/deco.env` | `deco.autoflex.app` + `*.deco.autoflex.app` | sí (`pg-backup@deco`) |
+| `test` | `deco_test_ipv4` | `~/.config/deco/deco-test.env` | `test.deco.autoflex.app` + `*.test.deco.autoflex.app` | no |
+
+Todos los scripts de Deco (`push-deco`, `db-init`, `db-migrate`, `deploy`, `checks/deco-db`,
+`checks/deco-app`) reciben el ambiente como **primer argumento obligatorio, sin default**:
+no hay forma de tocar prod sin escribir `prod`. Si no hay credenciales de Terraform en el entorno,
+`lib/env.sh` las toma de `~/.config/deco/infra.env` solo para leer la IP.
+
+En el droplet (`/srv/deco`):
+- `.env`: secretos del ambiente (lo sube `push-deco.sh`).
+- `release.env`: `BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha>`, la versión corriendo (lo escribe `deploy.sh`).
+- `release.prev.env`: la versión anterior.
+- Comandos a mano: `docker compose --env-file .env --env-file release.env ...`. Sin `release.env`,
+  compose usa la imagen placeholder `:sin-release` (no existe): postgres y los backups funcionan,
+  api y worker no levantan. `deploy.sh` y `deco-app.sh` cortan si `release.env` no tiene una imagen real.
+
+### Prerrequisitos
+
+- `.env` de cada ambiente con: `POSTGRES_SUPERUSER_PASSWORD`, `APP_OWNER_PASSWORD`, `APP_RW_PASSWORD`,
+  `APP_RO_PASSWORD`, `APP_ENV` (`prod`/`test`), `APP_DOMAIN`, `ACME_EMAIL`, `DO_DNS_TOKEN`,
+  `HATCHET_CLIENT_TOKEN`, `GHCR_USER`, `GHCR_PULL_TOKEN` (+ `BACKUP_*` solo en prod).
+- `DO_DNS_TOKEN`: token de DO con escritura en DNS (Caddy pide los certificados por DNS-01).
+- `GHCR_PULL_TOKEN`: PAT con `read:packages` (los droplets solo bajan). El deploy hace
+  `docker login ghcr.io` en el droplet con el token por stdin.
+- En tu máquina: `docker login ghcr.io` con un PAT con `write:packages` (para `build-backend.sh`)
+  y Docker con buildx (la Mac es ARM, los droplets amd64: el build es cruzado).
+
+### Primera vez de un ambiente
+
+```bash
+./infra/scripts/push-deco.sh test       # archivos + .env + postgres
+./infra/scripts/db-init.sh test         # roles, contraseñas, extensiones
+./infra/scripts/build-backend.sh        # imprime el <sha>
+./infra/scripts/deploy.sh test <sha>    # migra, levanta proxy/api/worker, verifica
+./infra/checks/deco-db.sh test
+./infra/checks/deco-app.sh test
+```
+
+El primer `deploy.sh` construye la imagen de Caddy en el droplet y pide el certificado wildcard:
+si `/health` tarda más de 90 s, esperar 2 minutos y correr `checks/deco-app.sh` antes de tocar nada.
+
+### Flujo normal
+
+```bash
+./infra/scripts/build-backend.sh          # árbol limpio; tag = sha corto de HEAD
+./infra/scripts/deploy.sh test <sha>
+./infra/checks/deco-app.sh test
+./infra/scripts/deploy.sh prod <sha>      # la MISMA imagen que se probó en test
+./infra/checks/deco-app.sh prod
+```
+
+`deploy.sh` corta en el primer error. Antes de migrar compara `alembic current` (base) con
+`alembic heads` (imagen nueva); si difieren y es prod, corre `pg-backup@deco` y, si el backup falla,
+no migra. Si la migración falla, la versión anterior sigue corriendo (todavía no se cambió `release.env`).
+
+### Rollback
+
+Si el deploy falla después de cambiar la versión, `deploy.sh` muestra los logs y el comando exacto:
+
+```bash
+./infra/scripts/deploy.sh prod <sha anterior>     # está en /srv/deco/release.prev.env
+```
+
+No hay rollback automático. Volver atrás de imagen no revierte migraciones: por eso las migraciones
+son siempre compatibles hacia atrás (expand → contract) y la imagen anterior funciona con la base nueva.
+
+### Por qué `/health/deep` no es público
+
+`/health/deep` dispara una tarea `deco-ping` en Hatchet en cada llamada. Expuesto, cualquiera podría
+llenar la cola y consumir slots del worker. Caddy responde 404 a `/health/deep` desde afuera; lo llaman
+`deploy.sh` y `checks/deco-app.sh` desde adentro del contenedor api (`localhost:8000`). `/health`
+(base y migración) sí es público: lo usan el chequeo de deploy y el monitoreo.

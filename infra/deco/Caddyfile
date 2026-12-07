@@ -1,0 +1,29 @@
+{
+	email {$ACME_EMAIL}
+	# Certificados por DNS-01: es la única forma de obtener el wildcard de tenants.
+	acme_dns digitalocean {$DO_DNS_TOKEN}
+}
+
+# App: dominio del ambiente + un subdominio por tenant (wildcard).
+#   prod: deco.autoflex.app, *.deco.autoflex.app
+#   test: test.deco.autoflex.app, *.test.deco.autoflex.app
+{$APP_DOMAIN}, *.{$APP_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# Test no se indexa.
+	@test_env expression `{env.APP_ENV} == "test"`
+	header @test_env X-Robots-Tag "noindex, nofollow"
+
+	# /health/deep dispara una tarea en Hatchet en cada llamada: no es público.
+	# Se llama solo desde adentro del droplet (deploy.sh, checks/deco-app.sh).
+	respond /health/deep* 404
+
+	reverse_proxy api:8000
+}

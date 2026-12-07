@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Corre las migraciones de Alembic contra el Postgres de Deco, por túnel SSH.
-# Provisorio hasta el paso 8: después lo hace el contenedor `migrate` dentro del deploy.
+# Corre Alembic desde tu máquina contra el Postgres de Deco, por túnel SSH.
+# El deploy NO lo usa (corre el contenedor `migrate` de la imagen); queda para
+# inspeccionar o para emergencias.
 #
-# Uso: ./infra/scripts/db-migrate.sh [comando de alembic]   (default: upgrade head)
-#   ./infra/scripts/db-migrate.sh current
-#   ./infra/scripts/db-migrate.sh history
+# Uso: ./infra/scripts/db-migrate.sh <prod|test> [comando de alembic]   (default: upgrade head)
+#   ./infra/scripts/db-migrate.sh test current
+#   ./infra/scripts/db-migrate.sh prod history
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-ENV_FILE="${DECO_ENV_FILE:-$HOME/.config/deco/deco.env}"
-HOST="$(terraform -chdir="$ROOT/infra/terraform/main" output -raw deco_ipv4)"
+# shellcheck source=infra/scripts/lib/env.sh
+. "$ROOT/infra/scripts/lib/env.sh" "${1:-}"
+shift
 LOCAL_PORT="${LOCAL_PORT:-15432}"
 
 APP_OWNER_PASSWORD="$(grep '^APP_OWNER_PASSWORD=' "$ENV_FILE" | cut -d= -f2-)"
@@ -24,5 +26,6 @@ export ALEMBIC_DATABASE_URL="postgresql+psycopg://app_owner:${APP_OWNER_PASSWORD
 
 cd "$ROOT/backend"
 if [ "$#" -eq 0 ]; then set -- upgrade head; fi
+echo "== [$DECO_ENV] alembic $*"
 uv run alembic "$@"
 if [ "$1" = "upgrade" ] || [ "$1" = "downgrade" ]; then uv run alembic current; fi
