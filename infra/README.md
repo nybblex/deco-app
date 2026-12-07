@@ -88,3 +88,21 @@ checks/hatchet-ping/       worker de prueba desde el droplet de Deco
 3. `./infra/checks/platform.sh`
 4. Dashboard: crear el tenant `deco-eventos` y un API token.
 5. `./infra/checks/hatchet-ping/run.sh`
+
+## Paso 6 — Postgres de Deco + roles + RLS
+
+```
+deco/compose.yml        Postgres 16 + pgvector (solo localhost del droplet)
+db/init.sql             roles, extensiones, schemas por módulo, helper de tenant (idempotente)
+db/tests/rls_smoke.sql  test de roles y RLS (todo en ROLLBACK)
+scripts/push-deco.sh    sube y levanta el stack de Deco
+scripts/db-init.sh      aplica init.sql (también rota contraseñas)
+checks/deco-db.sh       exposición, login de roles y test de RLS
+```
+
+1. `cp infra/deco/.env.example ~/.config/deco/deco.env`, completar (chmod 600).
+2. `./infra/scripts/push-deco.sh`
+3. `./infra/scripts/db-init.sh`
+4. `./infra/checks/deco-db.sh`
+
+Entrar a la base desde tu máquina: `ssh -N -L 5433:127.0.0.1:5432 deploy@<deco_ipv4>` y conectar a `localhost:5433`.
