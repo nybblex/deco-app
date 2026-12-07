@@ -42,6 +42,15 @@ while IFS='|' read -r st r; do
   [ "$st" = OK ] && ok "login con contraseña: $r" || fail "login con contraseña: $r"
 done <<< "$logins"
 
+echo "== Migraciones (Alembic)"
+head=$(cd "$ROOT/backend" && uv run --quiet alembic heads 2>/dev/null | awk '{print $1}')
+current=$(ssh deploy@"$HOST" 'cd /srv/deco && docker compose exec -T postgres psql -X -U postgres -d app -Atc "select version_num from platform.alembic_version" 2>/dev/null')
+if [ -n "$head" ] && [ "$current" = "$head" ]; then
+  ok "base en la última migración ($head)"
+else
+  fail "base en '${current:-sin migrar}', repo en '${head:-?}' (correr infra/scripts/db-migrate.sh)"
+fi
+
 echo "== Test de RLS (infra/db/tests/rls_smoke.sql)"
 if out=$(ssh deploy@"$HOST" 'cd /srv/deco && docker compose exec -T postgres psql -X -U postgres -d app -f /opt/db/tests/rls_smoke.sql' 2>&1); then
   grep -oE "OK   .*" <<< "$out" | sed 's/^OK   //' | while read -r l; do ok "$l"; done

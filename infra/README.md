@@ -106,3 +106,21 @@ checks/deco-db.sh       exposición, login de roles y test de RLS
 4. `./infra/checks/deco-db.sh`
 
 Entrar a la base desde tu máquina: `ssh -N -L 5433:127.0.0.1:5432 deploy@<deco_ipv4>` y conectar a `localhost:5433`.
+
+## Base de datos: qué va dónde
+
+| Dónde | Qué | Quién lo corre |
+|---|---|---|
+| `infra/db/init.sql` | Roles, contraseñas, dueño de la base, extensiones (necesitan superusuario) | `scripts/db-init.sh`, una vez por ambiente (y para rotar contraseñas) |
+| `backend/migrations/` (Alembic) | **Todo lo demás**: schemas, permisos, funciones, tablas, índices, RLS | `scripts/db-migrate.sh` (por ahora); en el paso 8, el contenedor `migrate` del deploy |
+
+Ambiente nuevo: `db-init.sh` → `db-migrate.sh` → `checks/deco-db.sh`.
+
+Migración nueva:
+```bash
+cd backend
+uv run alembic revision -m "catalog: items"      # editar el archivo generado
+TEST_PG_ADMIN_URL=... uv run pytest              # o sin la variable, con Docker (testcontainers)
+```
+Tablas de negocio: `tenant_id_column()` + `enable_tenant_rls()` de `app/db/migration_helpers.py`.
+Migraciones siempre compatibles hacia atrás (expand → contract).
