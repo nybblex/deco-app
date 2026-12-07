@@ -229,6 +229,17 @@ Si el deploy falla después de cambiar la versión, `deploy.sh` muestra los logs
 No hay rollback automático. Volver atrás de imagen no revierte migraciones: por eso las migraciones
 son siempre compatibles hacia atrás (expand → contract) y la imagen anterior funciona con la base nueva.
 
+### Troubleshooting
+
+- **Si un certificado no aparece (SERVFAIL o 404 de la CA), restart proxy y esperar 2 minutos.**
+  Caddy puede quedar esperando su backoff (o pasarse a ZeroSSL, que es lento con DNS-01); el
+  restart lo hace reintentar enseguida con Let's Encrypt. En el droplet del ambiente:
+  ```bash
+  cd /srv/deco && docker compose --env-file .env --env-file release.env restart proxy
+  ```
+  Después, `./infra/checks/deco-app.sh <env>`. Síntoma típico: `curl: (35) ... tlsv1 alert internal error`
+  en un nombre mientras el resto (por ejemplo el wildcard) responde bien.
+
 ### Por qué `/health/deep` no es público
 
 `/health/deep` dispara una tarea `deco-ping` en Hatchet en cada llamada. Expuesto, cualquiera podría
