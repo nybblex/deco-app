@@ -19,14 +19,19 @@ systemd/                  deco-deep-check.service y .timer (cada 5 min)
 |---|---|---|---|---|
 | `deco prod /health`, `deco test /health` | HTTP + keyword `"status":"ok"` | 60 s, 3 reintentos | 4 fallos seguidos (~4 min); certificado por vencer | La app responde desde afuera: DNS, Caddy, TLS, api, base y migración. |
 | `hatchet dashboard` | HTTP | 60 s, 3 reintentos | ídem | Hatchet (y el Caddy de plataforma) arriba. |
-| `deco prod deep`, `deco test deep` | push | cada 5 min | ~12 min sin push, o 2 `down` seguidos (~5 min) | `/health/deep` no es público: prueba db + Hatchet de punta a punta (dispara `deco-ping` y espera al worker). Lo corre `deep-check.sh` en el droplet. |
+| `deco prod deep`, `deco test deep` | push | cada 5 min | 12 min sin push, o un `down` (al instante, con el error real) | `/health/deep` no es público: prueba db + Hatchet de punta a punta (dispara `deco-ping` y espera al worker). Lo corre `deep-check.sh` en el droplet. |
 | `backup deco`, `backup platform` | push | 26 h | 26 h sin push, o un `down` (al instante) | El backup diario (06:00 UTC) corrió y subió el dump. Lo manda `pg-backup.sh`. |
 | `restore deco`, `restore platform` | push | 24 días | 24 días sin push, o un `down` (al instante) | La prueba de restore (días 1 y 15) restauró y validó el último backup. Lo manda `pg-restore-test.sh`. |
 
 - **Push**: Kuma revisa a los `interval` segundos del último push. Si no llegó, pasa a PENDING (sin
   aviso) y reintenta cada `retryInterval`; con `maxretries` faltas seguidas pasa a DOWN y avisa. Un
-  push con `status=down` cuenta como falta: con `maxretries=0` (backup, restore) avisa en el acto.
-  Los deep tienen `maxretries=1`: un deep fallido suelto (por ejemplo, durante un deploy) no avisa.
+  push con `status=down` cuenta como falta: con `maxretries=0` (todos los push) avisa en el acto, y
+  el aviso de Telegram lleva el `msg` de ese push.
+- **Deep: el reintento lo hace el script, no Kuma.** Si `/health/deep` falla, `deep-check.sh`
+  reintenta una vez a los 20 s; solo si falla dos veces manda `status=down` con el error real
+  (por ejemplo `c827d1e | db 4.1ms | hatchet ERROR TimeoutError`). Un fallo suelto (el worker
+  reiniciando en un deploy) no avisa. Con reintentos en Kuma, el aviso decía "No heartbeat in the
+  time window" en lugar del error.
 - **Restore cada 24 días, y el timer quincenal**: Kuma no tiene máximo propio, pero Node no admite
   timers de más de 2^31 ms (~24,8 días): con más, el timer dispara enseguida. Por eso el monitor
   usa 24 días y el restore pasó de mensual a los días 1 y 15 (como mucho 17 días entre pushes).
@@ -106,8 +111,9 @@ Para sacar un monitor: borrarlo de `MONITORS` **y** de la UI de Kuma (el sync no
 
 `deep-check.sh` corre en cada droplet de Deco (`deco-deep-check.timer`, cada 5 min,
 `RandomizedDelaySec=30s`, `User=deploy`). Hace `/health/deep` desde adentro del contenedor `api`
-(igual que `deploy.sh`) y hace push con `status=up` y `msg=<versión> | db <ms> | hatchet <ms>`, o
-`status=down` con el error. Si `/srv/deco/.env` no tiene `DEEP_PUSH_URL`, sale sin error.
+(igual que `deploy.sh`) y hace push con `status=up` y `msg=<versión> | db <ms> | hatchet <ms>`.
+Si falla, reintenta una vez a los 20 s y, si vuelve a fallar, manda un solo `status=down` con el
+error. Si `/srv/deco/.env` no tiene `DEEP_PUSH_URL`, sale sin error.
 
 ```bash
 ./infra/scripts/install-deep-check.sh prod          # instalar o actualizar (corre uno al final)

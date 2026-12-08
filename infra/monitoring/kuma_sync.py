@@ -53,9 +53,10 @@ HTTPS_HEALTH = {
 # reintenta cada `retryInterval`; con `maxretries` faltas seguidas pasa a DOWN y avisa.
 # Un push con status=down también cuenta como falta: con maxretries=0 avisa enseguida.
 #
-# deep: el timer corre cada 5 min (+0-30 s). 7 min de margen + 5 de reintento = aviso a los
-# ~12 min sin push. Un deep fallido (status=down) avisa al segundo seguido (~5 min).
-DEEP = {"type": MonitorType.PUSH, "interval": 7 * 60, "retryInterval": 5 * 60, "maxretries": 1}
+# deep: el timer corre cada 5 min (+0-30 s). deep-check.sh ya reintenta una vez (20 s) antes
+# de mandar down, así que el monitor va con 0 reintentos: el primer down pasa a DOWN y el aviso
+# lleva el error real. Sin push: aviso a los 12 min (más de dos corridas perdidas).
+DEEP = {"type": MonitorType.PUSH, "interval": 12 * 60, "retryInterval": 5 * 60, "maxretries": 0}
 # backup: diario a las 06:00 UTC (+0-15 min). Un backup fallido avisa enseguida.
 BACKUP = {"type": MonitorType.PUSH, "interval": 26 * 3600, "retryInterval": 26 * 3600, "maxretries": 0}
 # restore: los días 1 y 15 de cada mes (hasta 17 días entre pushes), por debajo del máximo de

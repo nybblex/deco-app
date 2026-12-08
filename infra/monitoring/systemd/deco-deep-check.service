@@ -8,4 +8,5 @@ Type=oneshot
 User=deploy
 Group=deploy
 ExecStart=/srv/monitoring/deep-check.sh
-TimeoutStartSec=150
+# Hasta dos consultas de 90 s + 20 s entre ellas + el push.
+TimeoutStartSec=240
