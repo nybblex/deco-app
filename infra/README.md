@@ -89,6 +89,8 @@ checks/hatchet-ping/       worker de prueba desde el droplet de Deco
 4. Dashboard: crear el tenant `deco-eventos` y un API token.
 5. `./infra/checks/hatchet-ping/run.sh`
 
+Monitoreo (Uptime Kuma en `status.<platform_domain>`): ver [`monitoring/README.md`](monitoring/README.md).
+
 ## Paso 6 — Postgres de Deco + roles + RLS
 
 ```
@@ -133,7 +135,7 @@ Migraciones siempre compatibles hacia atrás (expand → contract).
 ```
 terraform/main/backups.tf        keys de Spaces por droplet, solo para el bucket de backups
 backup/pg-backup.sh              pg_dump -Fc → verifica → sube con sha256 (timer diario 06:00 UTC)
-backup/pg-restore-test.sh        restaura el último en un Postgres temporal y valida (timer mensual)
+backup/pg-restore-test.sh        restaura el último en un Postgres temporal y valida (días 1 y 15)
 backup/{deco,platform}.conf      qué base y a qué prefijo
 backup/systemd/                  units pg-backup@ y pg-restore-test@
 scripts/install-backups.sh       instala en el droplet y corre el primer backup
@@ -247,6 +249,38 @@ llenar la cola y consumir slots del worker. Caddy responde 404 a `/health/deep` 
 `deploy.sh` y `checks/deco-app.sh` desde adentro del contenedor api (`localhost:8000`). `/health`
 (base y migración) sí es público: lo usan el chequeo de deploy y el monitoreo.
 
+## Versiones de imágenes
+
+Todas fijadas a una versión exacta: ningún `push-*.sh`, `deploy.sh` ni build mete una
+actualización sin querer (`docker compose pull`/`up` baja exactamente lo que dice el repo).
+
+| Imagen | Dónde |
+|---|---|
+| `postgres:16.16-alpine` | `platform/compose.yml` (Postgres de Hatchet) |
+| `pgvector/pgvector:0.8.7-pg16-bookworm` | `deco/compose.yml` (prod y test), `compose.dev.yml`, `backup/pg-restore-test.sh`, tests (`backend/tests/conftest.py`) |
+| `ghcr.io/hatchet-dev/hatchet/hatchet-lite` | `HATCHET_VERSION` en `platform.env` |
+| `louislam/uptime-kuma:2.5.11` | `UPTIME_KUMA_VERSION` en `platform.env` (default en `platform/compose.yml`) |
+| `caddy:2.11.9` + plugin `caddy-dns/digitalocean` (pseudo-versión de Go) | `caddy/Dockerfile` |
+| `amazon/aws-cli:2.22.35` | `backup/lib.sh` |
+| `python:3.12.16-slim-trixie`, `ghcr.io/astral-sh/uv:0.11.33` | `backend/Dockerfile`, `checks/hatchet-ping/run.sh` |
+
+**Actualizar:** cambiar el tag en un PR contra `test` → deploy a test y checks → PR `test` → `main`
+(prod). Si una imagen aparece en varios lugares (pgvector), cambiarla en todos en el mismo PR:
+prod, test, dev, restore y tests usan la misma.
+
+- **Postgres (pgvector o el de plataforma): siempre con backup previo.** Antes de subir el tag,
+  `ssh deploy@<ip> 'sudo systemctl start pg-backup@<deco|platform>.service'` y
+  `./infra/checks/backups.sh`. Cambiar el tag recrea el contenedor (unos segundos sin base: el
+  api da 503 / Hatchet reintenta). Solo versiones menores (16.x); un cambio de mayor (16 → 17) es
+  dump + restore, no un cambio de tag.
+- **Cualquier cambio del string de la imagen recrea el contenedor**, aunque el digest sea el mismo
+  (compose compara la configuración, no el digest).
+- **Caddy**: la imagen se construye en el droplet. Después de cambiar `caddy/Dockerfile`, en Deco
+  `docker image rm deco-caddy:local` antes de `deploy.sh` (no reconstruye si existe); en plataforma
+  `push-platform.sh` la reconstruye.
+- `backup/` se copia al droplet con `install-backups.sh`: correrlo de nuevo si cambia la imagen de
+  `pg-restore-test.sh` o de aws-cli.
+
 ## CI/CD (GitHub Actions)
 
 ```
@@ -317,6 +351,22 @@ Siempre desde la Mac (los `.env` no están en GitHub):
 
 `<sha actual>` está en `/srv/deco/release.env` del droplet (y en `checks/deco-app.sh`).
 Si cambian contraseñas de la base, además `db-init.sh <env>` (ver "Base de datos").
+
+### Actualizar solo un `.env`
+
+Para variables que los scripts del droplet leen en cada corrida y que ningún contenedor usa:
+`BACKUP_*`, `RESTORE_*` (backups y restore) y `DEEP_PUSH_URL` (deep check). No hace falta
+reiniciar nada:
+
+```bash
+# editar ~/.config/deco/deco.env, deco-test.env o platform.env
+./infra/scripts/push-env.sh prod        # o test | platform: scp del .env + chmod 600, sin compose
+```
+
+`push-env.sh` no corre `docker compose`: no recrea ningún contenedor (por ejemplo, no aplica un
+cambio de tag de imagen pendiente; eso queda para el próximo `push-deco`/deploy o `push-platform`).
+Si la variable la usa un contenedor (`DATABASE_URL`, `HATCHET_CLIENT_TOKEN`, `GHCR_*`, …), ir por
+"Actualizar un `.env`" de arriba.
 
 ### Rotar la clave del CI
 

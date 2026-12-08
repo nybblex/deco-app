@@ -1,9 +1,11 @@
 [Unit]
-Description=Prueba de restore mensual (%i)
+Description=Prueba de restore quincenal (%i)
 
 [Timer]
-# Día 1 de cada mes, 07:00 UTC (después del backup diario)
-OnCalendar=*-*-01 07:00:00 UTC
+# Días 1 y 15 de cada mes, 07:00 UTC (después del backup diario). Quincenal y no mensual:
+# Uptime Kuma no admite intervalos de más de ~24,8 días, y el monitor PUSH "restore <stack>"
+# tiene que recibir un push antes de eso (ver infra/monitoring/README.md).
+OnCalendar=*-*-01,15 07:00:00 UTC
 RandomizedDelaySec=30m
 Persistent=true
 

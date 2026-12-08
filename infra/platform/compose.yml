@@ -27,7 +27,7 @@ services:
     mem_limit: 256m
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.16-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: hatchet
@@ -93,7 +93,7 @@ services:
     mem_limit: 1536m
 
   uptime-kuma:
-    image: louislam/uptime-kuma:${UPTIME_KUMA_VERSION:-1}
+    image: louislam/uptime-kuma:${UPTIME_KUMA_VERSION:-2.5.11}
     restart: unless-stopped
     volumes:
       - uptime_kuma_data:/app/data

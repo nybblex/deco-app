@@ -1,0 +1,11 @@
+[Unit]
+Description=Deep check de Deco (/health/deep -> Uptime Kuma)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+Group=deploy
+ExecStart=/srv/monitoring/deep-check.sh
+TimeoutStartSec=150
