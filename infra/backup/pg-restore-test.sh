@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Prueba de restore: baja el último backup, lo restaura en un Postgres temporal y lo valida.
 # Uso (en el droplet): /srv/backup/pg-restore-test.sh <deco|platform>
-# Lo corre el timer pg-restore-test@<stack>.timer una vez por mes.
+# Lo corre el timer pg-restore-test@<stack>.timer los días 1 y 15 de cada mes.
 
 . /srv/backup/lib.sh "$1"
 
-IMAGE="pgvector/pgvector:pg16"
+IMAGE="pgvector/pgvector:0.8.7-pg16-bookworm"
 NAME="pg-restore-test-$STACK"
 
 fail() {

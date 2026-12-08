@@ -1,6 +1,6 @@
 """Postgres real para tests de base.
 
-Por defecto levanta pgvector/pgvector:pg16 con testcontainers (necesita Docker).
+Por defecto levanta pgvector/pgvector:0.8.7-pg16-bookworm con testcontainers (necesita Docker).
 Alternativa sin Docker: TEST_PG_ADMIN_URL=postgresql://postgres@host:port/postgres
 apuntando a un servidor DESCARTABLE (se borra y recrea la base `app`).
 """
@@ -76,7 +76,7 @@ def pg():
         from testcontainers.postgres import PostgresContainer
 
     container = (
-        PostgresContainer("pgvector/pgvector:pg16", username="postgres", password="postgres", dbname="app")
+        PostgresContainer("pgvector/pgvector:0.8.7-pg16-bookworm", username="postgres", password="postgres", dbname="app")
         .with_volume_mapping(str(DB_DIR), "/opt/db", "ro")
     )
     with container:
