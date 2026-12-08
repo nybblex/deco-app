@@ -25,12 +25,19 @@ SHA="${release##*:}"
 ok "release.env: $release"
 
 echo "== [$DECO_ENV] Contenedores"
+# Primero el healthcheck de Docker del api: recién recreado está en `starting` unos segundos.
+api_health="$(wait_api_healthy)"; api_health_rc=$?
+read -r api_state api_secs <<< "$api_health"
 ps_out=$(ssh deploy@"$HOST" "$DC ps --format '{{.Service}} {{.State}} {{.Health}}'")
 for svc in proxy api worker; do
   line=$(grep "^$svc " <<< "$ps_out")
   if grep -q running <<< "$line" && ! grep -q unhealthy <<< "$line"; then ok "$svc corriendo"; else fail "$svc: ${line:-no está}"; fi
 done
-if grep -q "^api running healthy" <<< "$ps_out"; then ok "api healthy"; else fail "api no está healthy: $(grep '^api ' <<< "$ps_out")"; fi
+if [ "$api_health_rc" -eq 0 ]; then
+  ok "api healthy (${api_secs:-?}s esperando el healthcheck de Docker)"
+else
+  fail "api no está healthy: ${api_state:-sin respuesta} después de ${api_secs:-?}s (límite ${API_HEALTHY_TIMEOUT_S}s)"
+fi
 
 echo "== [$DECO_ENV] HTTPS público (https://$APP_DOMAIN)"
 health=$(curl -sS --max-time 10 -w '\n%{http_code}' "https://$APP_DOMAIN/health" 2>&1)

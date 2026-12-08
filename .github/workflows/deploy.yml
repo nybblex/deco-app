@@ -44,7 +44,8 @@ jobs:
 
       # Expone ACTIONS_RUNTIME_TOKEN y la URL de cache a los `run`: los necesita
       # el cache type=gha de buildx cuando no se usa docker/build-push-action.
-      - uses: crazy-max/ghaction-github-runtime@v4
+      # Action de terceros: fijada por SHA del commit (tag v4.1.0), no por tag movible.
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: build-backend.sh
         env:
