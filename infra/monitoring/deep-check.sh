@@ -9,6 +9,7 @@ set -uo pipefail
 
 DECO_DIR=/srv/deco
 MAX_MSG=200
+RETRY_AFTER_S=20
 
 url="$(sed -n 's/^DEEP_PUSH_URL=//p' "$DECO_DIR/.env" 2>/dev/null | tail -n1)"
 url="${url%\"}"; url="${url#\"}"
@@ -18,8 +19,12 @@ if [ -z "$url" ]; then
 fi
 
 cd "$DECO_DIR" || exit 1
-# Imprime "<up|down>\t<ms de hatchet>\t<msg>". El script de Python entra por stdin.
-out="$(timeout 90 docker compose --env-file .env --env-file release.env exec -T api python - 2>&1 <<'PY'
+
+# check_deep: /health/deep desde adentro del api. Deja el resultado en status (up|down),
+# ping (ms de Hatchet) y msg. El script de Python entra por stdin.
+check_deep() {
+  local out rc line
+  out="$(timeout 90 docker compose --env-file .env --env-file release.env exec -T api python - 2>&1 <<'PY'
 import json, urllib.error, urllib.request
 try:
     r = urllib.request.urlopen("http://localhost:8000/health/deep", timeout=30)
@@ -41,15 +46,25 @@ status = "up" if code == 200 and d.get("status") == "ok" else "down"
 print(f"{status}\t{h.get('ms', '')}\t{d.get('version', '?')} | {part('db', db)} | {part('hatchet', h)}")
 PY
 )"
-rc=$?
+  rc=$?
+  line="$(grep -E $'^(up|down)\t' <<< "$out" | tail -n1)"
+  if [ -n "$line" ]; then
+    IFS=$'\t' read -r status ping msg <<< "$line"
+  else
+    # No llegó a correr el Python: contenedor caído, compose roto, timeout (rc 124)...
+    status=down ping=""
+    msg="no se pudo consultar el api (rc=$rc): $(head -n1 <<< "$out")"
+  fi
+}
 
-line="$(grep -E $'^(up|down)\t' <<< "$out" | tail -n1)"
-if [ -n "$line" ]; then
-  IFS=$'\t' read -r status ping msg <<< "$line"
-else
-  # No llegó a correr el Python: contenedor caído, compose roto, timeout (rc 124)...
-  status=down ping=""
-  msg="no se pudo consultar el api (rc=$rc): $(head -n1 <<< "$out")"
+# Un fallo suelto (worker reiniciando en un deploy, un timeout aislado) no avisa: se reintenta
+# una vez a los RETRY_AFTER_S. Si vuelve a fallar, se manda UN solo push down con el error real
+# (el monitor de Kuma tiene 0 reintentos: ese push pasa a DOWN y el aviso lleva este mensaje).
+check_deep
+if [ "$status" = down ]; then
+  echo "deep: down, reintento en ${RETRY_AFTER_S}s | ${msg:0:$MAX_MSG}"
+  sleep "$RETRY_AFTER_S"
+  check_deep
 fi
 msg="${msg:0:$MAX_MSG}"
 [[ "$ping" =~ ^[0-9]+(\.[0-9]+)?$ ]] || ping=""
