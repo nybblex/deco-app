@@ -24,7 +24,7 @@ x-backend: &backend
 
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -41,7 +41,7 @@ services:
 
   # Bootstrap como superusuario (roles, contraseñas, extensiones). Idempotente; corre y termina.
   db-init:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
     command: ["psql", "-X", "-h", "postgres", "-U", "postgres", "-d", "app", "-f", "/opt/db/init.sql"]
     environment:
       PGPASSWORD: postgres

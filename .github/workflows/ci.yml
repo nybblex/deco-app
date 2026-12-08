@@ -32,6 +32,6 @@ jobs:
       - name: uv sync
         run: uv sync --frozen
 
-      # testcontainers levanta pgvector/pgvector:pg16 con el Docker del runner.
+      # testcontainers levanta pgvector/pgvector:0.8.7-pg16-bookworm con el Docker del runner.
       - name: pytest
         run: uv run pytest

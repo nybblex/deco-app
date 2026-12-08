@@ -58,7 +58,7 @@ Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo
 
 ## Tests
 
-Necesitan Docker (levantan `pgvector/pgvector:pg16` con testcontainers):
+Necesitan Docker (levantan `pgvector/pgvector:0.8.7-pg16-bookworm` con testcontainers):
 
 ```bash
 cd backend
