@@ -1,0 +1,37 @@
+# Tests del backend en PRs a test/main y en push a ramas de trabajo.
+# deploy.yml también lo usa (workflow_call) antes de construir la imagen.
+name: ci
+
+on:
+  pull_request:
+    branches: [test, main]
+  push:
+    branches-ignore: [test, main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    name: backend-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: uv sync
+        run: uv sync --frozen
+
+      # testcontainers levanta pgvector/pgvector:pg16 con el Docker del runner.
+      - name: pytest
+        run: uv run pytest

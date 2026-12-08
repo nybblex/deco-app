@@ -12,6 +12,9 @@
 #   5. release.env ← imagen nueva (la anterior queda en release.prev.env); up de proxy, api, worker
 #   6. /health público con la versión nueva + /health/deep desde adentro del api
 # Si 5 o 6 fallan: logs y el comando de rollback. No hay rollback automático.
+#
+# Entorno (CI): DECO_HOST (en vez de terraform) y SKIP_ENV_SYNC=1 (no sube el .env y
+# corta en el paso 1 si el droplet no lo tiene). Ver push-deco.sh.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

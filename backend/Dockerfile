@@ -4,6 +4,9 @@
 #   migrate  alembic upgrade head                (con ALEMBIC_DATABASE_URL de app_owner)
 FROM python:3.12-slim
 
+# Vincula el paquete de GHCR con el repo (permisos y página del paquete).
+LABEL org.opencontainers.image.source=https://github.com/nybblex/deco-app
+
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /uvx /bin/
 
 ENV UV_COMPILE_BYTECODE=1 \
