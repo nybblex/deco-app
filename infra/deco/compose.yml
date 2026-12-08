@@ -46,7 +46,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 10s
+      # Durante start_period chequea cada start_interval: el contenedor recién creado pasa
+      # a healthy en segundos (deploy.sh y deco-app.sh esperan eso), sin bajar `interval`.
+      start_period: 20s
+      start_interval: 2s
     depends_on:
       postgres:
         condition: service_healthy

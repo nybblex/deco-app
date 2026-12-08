@@ -10,7 +10,7 @@
 #   3. ¿hay migraciones pendientes? en prod, backup antes de migrar
 #   4. migrate (alembic upgrade head). Si falla, la versión anterior sigue corriendo.
 #   5. release.env ← imagen nueva (la anterior queda en release.prev.env); up de proxy, api, worker
-#   6. /health público con la versión nueva + /health/deep desde adentro del api
+#   6. /health público con la versión nueva, api healthy en Docker y /health/deep desde adentro
 # Si 5 o 6 fallan: logs y el comando de rollback. No hay rollback automático.
 #
 # Entorno (CI): DECO_HOST (en vez de terraform) y SKIP_ENV_SYNC=1 (no sube el .env y
@@ -147,7 +147,7 @@ dc exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 dc ps
 EOF
 
-step "6/6 https://$APP_DOMAIN/health (hasta ${HEALTH_TIMEOUT_S}s, version == $SHA)"
+step "6/6 https://$APP_DOMAIN/health (hasta ${HEALTH_TIMEOUT_S}s, version == $SHA) + healthy en Docker"
 deadline=$((SECONDS + HEALTH_TIMEOUT_S))
 last=""
 while :; do
@@ -162,6 +162,12 @@ while :; do
   [ "$SECONDS" -ge "$deadline" ] && on_fail "/health no respondió 200 con version=$SHA en ${HEALTH_TIMEOUT_S}s (último: $last)."
   sleep 3
 done
+
+echo "-- healthcheck de Docker del api (hasta ${API_HEALTHY_TIMEOUT_S}s)"
+# /health ya responde, pero Docker deja el contenedor en `starting` hasta su primer chequeo.
+api_health="$(wait_api_healthy)" \
+  || on_fail "El contenedor api no quedó healthy en Docker: '${api_health% *}' después de ${api_health##* }s (límite ${API_HEALTHY_TIMEOUT_S}s)."
+echo "OK: api ${api_health% *} en ${api_health##* }s"
 
 echo "-- /health/deep desde adentro del api"
 # Hasta 3 intentos: el worker recién levantado tarda unos segundos en registrarse en Hatchet.
