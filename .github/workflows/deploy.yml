@@ -1,0 +1,125 @@
+# Deploy automático: push a `test` → ambiente test; push a `main` → prod.
+# tests → build (imagen ghcr.io/nybblex/deco-backend:<sha corto>) → deploy + check.
+# Los .env NO están en GitHub: el droplet ya tiene /srv/deco/.env (se sube desde la Mac).
+name: deploy
+
+on:
+  push:
+    branches: [test, main]
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag (sha corto)
+        id: tag
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      # Expone ACTIONS_RUNTIME_TOKEN y la URL de cache a los `run`: los necesita
+      # el cache type=gha de buildx cuando no se usa docker/build-push-action.
+      - uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: build-backend.sh
+        env:
+          IMAGE_TAG: ${{ steps.tag.outputs.tag }}
+          SKIP_CLEAN_CHECK: "1"
+        run: infra/scripts/build-backend.sh
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.ref_name == 'main' && 'prod' || 'test' }}
+    env:
+      DECO_ENV: ${{ github.ref_name == 'main' && 'prod' || 'test' }}
+      IMAGE_TAG: ${{ needs.build.outputs.tag }}
+      DECO_HOST: ${{ secrets.DECO_HOST }}
+      SKIP_ENV_SYNC: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: SSH (agent + known_hosts)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [ -n "$DECO_HOST" ] && [ -n "$DEPLOY_SSH_KEY" ] && [ -n "$SSH_KNOWN_HOSTS" ] || {
+            echo "::error::Faltan secrets del environment $DECO_ENV (DECO_HOST, DEPLOY_SSH_KEY, SSH_KNOWN_HOSTS)"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          # La clave solo vive en el agent (no se escribe a disco).
+          eval "$(ssh-agent -s)" >/dev/null
+          printf '%s\n' "$DEPLOY_SSH_KEY" | ssh-add - >/dev/null
+          echo "SSH_AUTH_SOCK=$SSH_AUTH_SOCK" >> "$GITHUB_ENV"
+          echo "SSH_AGENT_PID=$SSH_AGENT_PID" >> "$GITHUB_ENV"
+          # Prueba: entra con la clave y valida el host contra known_hosts.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes deploy@"$DECO_HOST" true
+
+      - name: deploy.sh
+        id: deploy
+        run: infra/scripts/deploy.sh "$DECO_ENV" "$IMAGE_TAG"
+
+      - name: deco-app.sh
+        id: check
+        run: |
+          set -o pipefail
+          infra/checks/deco-app.sh "$DECO_ENV" 2>&1 | tee check.log
+
+      - name: Resumen
+        if: always()
+        env:
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          CHECK_OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          {
+            echo "## Deploy a \`$DECO_ENV\`"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Ambiente | \`$DECO_ENV\` |"
+            echo "| Imagen | \`ghcr.io/nybblex/deco-backend:$IMAGE_TAG\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+            echo "| deploy.sh | $DEPLOY_OUTCOME |"
+            echo "| deco-app.sh | $CHECK_OUTCOME |"
+            if [ -f check.log ]; then
+              echo
+              echo "<details><summary>Salida de deco-app.sh</summary>"
+              echo
+              echo '```'
+              sed -E 's/\x1b\[[0-9;]*m//g' check.log
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DEPLOY_OUTCOME" != success ]; then
+            echo "::error::deploy.sh falló: ver el log del paso. Rollback: infra/scripts/deploy.sh $DECO_ENV <sha anterior> desde la Mac."
+          fi

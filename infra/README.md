@@ -246,3 +246,90 @@ son siempre compatibles hacia atrás (expand → contract) y la imagen anterior 
 llenar la cola y consumir slots del worker. Caddy responde 404 a `/health/deep` desde afuera; lo llaman
 `deploy.sh` y `checks/deco-app.sh` desde adentro del contenedor api (`localhost:8000`). `/health`
 (base y migración) sí es público: lo usan el chequeo de deploy y el monitoreo.
+
+## CI/CD (GitHub Actions)
+
+```
+.github/workflows/ci.yml       tests del backend (pytest contra Postgres real con testcontainers)
+.github/workflows/deploy.yml   tests → build de la imagen → deploy + check al ambiente de la rama
+scripts/install-ci-key.sh      autoriza la clave pública del CI en el droplet de un ambiente
+```
+
+### Ramas
+
+```
+feature/x ──PR──▶ test ──PR──▶ main
+                   │             │
+               deploy a test  deploy a prod
+```
+
+1. Trabajo en una rama (`feature/...`, `fix/...`). Cada push corre `ci`.
+2. PR a `test`: corre `ci`. Al mergear, `deploy` construye la imagen y la deploya en **test**.
+3. PR de `test` a `main`: corre `ci`. Al mergear, `deploy` deploya en **prod**.
+   El tag de la imagen es el sha del commit: con *merge commit*, `main` tiene un sha nuevo y se
+   construye otra imagen desde el mismo código. Si `main` queda en el mismo sha que `test`
+   (fast-forward), `build-backend.sh` ve que la imagen ya existe y prod recibe exactamente la
+   imagen probada en test.
+
+### Qué corre en cada evento
+
+| Evento | Workflow | Jobs |
+|---|---|---|
+| push a cualquier rama salvo `test`/`main` | `ci` | `backend-tests` |
+| PR a `test` o `main` | `ci` | `backend-tests` |
+| push a `test` | `deploy` | `tests` → `build` → `deploy` (environment `test`) |
+| push a `main` | `deploy` | `tests` → `build` → `deploy` (environment `prod`) |
+
+`deploy` tiene `concurrency: deploy-<rama>` sin cancelar: dos pushes seguidos a la misma rama se
+deployan en orden, nunca en paralelo. El job `deploy` corre `SKIP_ENV_SYNC=1 deploy.sh <env> <sha>`
+y después `checks/deco-app.sh <env>`; el resumen del run muestra ambiente, imagen y resultado del check.
+Si el deploy falla no hay rollback automático: se hace desde la Mac (ver "Rollback").
+
+### Environments y secrets (Settings → Environments)
+
+Dos environments: `test` y `prod` (a `prod` conviene ponerle *required reviewers*).
+En cada uno:
+
+| Secret | Valor |
+|---|---|
+| `DECO_HOST` | IP del droplet (`terraform output -raw deco_test_ipv4` / `deco_ipv4`) |
+| `DEPLOY_SSH_KEY` | clave **privada** `~/.ssh/deco_ci` (completa, con las líneas BEGIN/END) |
+| `SSH_KNOWN_HOSTS` | salida de `ssh-keyscan -t ed25519 <ip_test> <ip_prod>` |
+
+El build usa `GITHUB_TOKEN` (permiso `packages: write`). Como el paquete `deco-backend` se creó
+desde la Mac, hay que darle acceso al repo una vez: GHCR → paquete `deco-backend` → *Package settings*
+→ *Manage Actions access* → agregar `nybblex/deco-app` con rol **Write**. El `LABEL
+org.opencontainers.image.source` del Dockerfile vincula el paquete con el repo.
+
+En CI no hay Terraform ni `.env`: el HOST sale de `DECO_HOST` y el `.env` es el que ya está en el
+droplet (si falta, `push-deco.sh` corta con un mensaje).
+
+### Actualizar un `.env`
+
+Siempre desde la Mac (los `.env` no están en GitHub):
+
+```bash
+# editar ~/.config/deco/deco-test.env o deco.env
+./infra/scripts/push-deco.sh test     # sube compose, Caddyfile, init.sql, caddy y el .env
+./infra/scripts/deploy.sh test <sha actual>   # recrea api/worker/proxy con las variables nuevas
+./infra/checks/deco-app.sh test
+```
+
+`<sha actual>` está en `/srv/deco/release.env` del droplet (y en `checks/deco-app.sh`).
+Si cambian contraseñas de la base, además `db-init.sh <env>` (ver "Base de datos").
+
+### Rotar la clave del CI
+
+```bash
+ssh-keygen -t ed25519 -C deco-ci -f ~/.ssh/deco_ci_new -N ''
+CI_PUBKEY=~/.ssh/deco_ci_new.pub ./infra/scripts/install-ci-key.sh test
+CI_PUBKEY=~/.ssh/deco_ci_new.pub ./infra/scripts/install-ci-key.sh prod
+# GitHub: actualizar DEPLOY_SSH_KEY en los environments test y prod con ~/.ssh/deco_ci_new
+# Probar un deploy (re-run del último workflow de deploy en test)
+# Sacar la clave vieja de los dos droplets:
+ssh deploy@<ip> "sed -i '\|<datos de la clave vieja>|d' ~/.ssh/authorized_keys"
+mv ~/.ssh/deco_ci_new ~/.ssh/deco_ci && mv ~/.ssh/deco_ci_new.pub ~/.ssh/deco_ci.pub
+```
+
+Si un droplet se recrea, cambia su clave de host: regenerar `SSH_KNOWN_HOSTS` con `ssh-keyscan`
+y actualizarlo en los dos environments (y `DECO_HOST` si cambió la IP).
