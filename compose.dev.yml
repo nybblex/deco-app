@@ -21,6 +21,7 @@ x-backend: &backend
     APP_ENV: dev
     DATABASE_URL: postgresql+psycopg://app_rw:rw-dev@postgres:5432/app
     HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+    PUBLIC_BASE_URL: http://localhost:8000
 
 services:
   postgres:

@@ -8,10 +8,11 @@ from fastapi import FastAPI
 from app.api.health import router as health_router
 from app.core.config import get_settings
 from app.core.db import get_engine
+from app.core.errors import register_error_handlers
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # noqa: ARG001
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     await get_engine().dispose()
 
@@ -27,6 +28,7 @@ def create_app() -> FastAPI:
         redoc_url=None if prod else "/redoc",
         openapi_url=None if prod else "/openapi.json",
     )
+    register_error_handlers(app)
     app.include_router(health_router)
     return app
 

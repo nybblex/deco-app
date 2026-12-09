@@ -10,7 +10,13 @@ backend/
   app/
     main.py               create_app(); `uvicorn app.main:app`
     core/config.py        Settings (solo variables de entorno)
-    core/db.py            engine async, tenant_session(), expected_migration_head()
+    core/db.py            engine async, tenant_session(), platform_session(), expected_migration_head()
+    core/security.py      contraseñas (argon2id) y tokens (sha256 en la base)
+    core/i18n.py          t(key, locale), get_locale() (Accept-Language)
+    core/errors.py        DomainError y su respuesta {"error": {code, message, params}}
+    i18n/{es,en}.json     catálogos de textos para usuarios
+    modules/platform/     tenants, usuarios, roles, membresías, invitaciones (docs/modules/platform.md)
+    cli.py                `python -m app.cli` (create-platform-user, create-tenant)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
     workers/main.py       worker deco-worker: `python -m app.workers.main`
@@ -29,6 +35,7 @@ backend/
 | `HATCHET_CLIENT_TOKEN` | api, worker | Token del tenant de Hatchet. Sin token la API arranca, pero `/health/deep` da 503 y el worker no inicia. |
 | `APP_ENV` | api | `dev` (default), `prod`… En `prod` no se publican `/docs` ni `/openapi.json`. |
 | `APP_VERSION` | api | Versión que reporta `/health`. En la imagen sale del build arg `APP_VERSION`. |
+| `PUBLIC_BASE_URL` | api, CLI | URL pública sin barra final (links de invitación). Default `http://localhost:8000`. En los droplets la arma `infra/deco/compose.yml` a partir de `APP_DOMAIN` (`https://${APP_DOMAIN}`): no va en el `.env`. |
 
 Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo el worker).
 
@@ -45,6 +52,12 @@ Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo
   async with tenant_session(tenant_id) as s:
       rows = (await s.execute(text("SELECT ... FROM catalog.items"))).all()
   ```
+- **Lo que no es de un tenant** (tenants, users, sessions, el selector de negocios, aceptar una
+  invitación) va en `platform_session(user_id=..., invite_token_hash=...)`. Ver
+  [docs/modules/platform.md](../docs/modules/platform.md).
+- **Textos para usuarios, siempre localizados** (`es` y `en`): errores con
+  `DomainError("modulo.codigo", params)` y la clave en `app/i18n/es.json` y `en.json`. Logs y CLI,
+  en inglés.
 - **`/health` da 503 si la base no está en la migración del código** (head de Alembic). Un deploy
   cuyo `migrate` no corrió no pasa el health check.
 
@@ -92,3 +105,14 @@ export ALEMBIC_DATABASE_URL=postgresql+psycopg://app_owner:...@host:5432/app
 uv run alembic upgrade head
 uv run alembic revision -m "descripción"   # nueva migración en migrations/versions/
 ```
+
+## CLI de administración
+
+```bash
+uv run python -m app.cli create-platform-user --email ... --name ... --role superadmin
+uv run python -m app.cli create-tenant --slug ... --name ... --owner-email ... --owner-name ...
+# en un droplet, desde /srv/deco:
+docker compose --env-file .env --env-file release.env run --rm api python -m app.cli ...
+```
+
+Detalle en [docs/modules/platform.md](../docs/modules/platform.md#cli).

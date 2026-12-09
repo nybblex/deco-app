@@ -1,0 +1,12 @@
+{
+  "platform.slug_invalid": "The identifier \"{slug}\" is not valid: it must be 3 to 40 characters long (lowercase letters, numbers or hyphens) and cannot start or end with a hyphen.",
+  "platform.slug_reserved": "The identifier \"{slug}\" is reserved. Choose another one.",
+  "platform.slug_taken": "A business with the identifier \"{slug}\" already exists.",
+  "platform.timezone_invalid": "The time zone \"{timezone}\" is not valid.",
+  "platform.locale_invalid": "The language \"{locale}\" is not available. Available languages: {supported}.",
+  "platform.email_invalid": "The email \"{email}\" is not valid.",
+  "platform.email_taken": "A user with the email \"{email}\" already exists.",
+  "platform.name_required": "The name is required.",
+  "platform.password_too_short": "The password must be at least {min} characters long.",
+  "platform.role_invalid": "The role \"{role}\" is not valid."
+}

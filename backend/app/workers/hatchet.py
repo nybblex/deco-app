@@ -37,7 +37,7 @@ def get_ping_task() -> Standalone[PingInput, PingOutput]:
         execution_timeout=timedelta(seconds=10),
         retries=0,
     )
-    async def deco_ping(input: PingInput, ctx: Context) -> PingOutput:  # noqa: ARG001
+    async def deco_ping(input: PingInput, ctx: Context) -> PingOutput:
         return PingOutput(pong=True)
 
     return deco_ping

@@ -56,7 +56,7 @@ def _local(admin_url: str) -> PG:
         p = subprocess.run(
             ["psql", "-X", "-h", u.hostname, "-p", str(u.port or 5432), "-U", u.username,
              "-d", "app", "-f", str(DB_DIR / rel)],
-            capture_output=True, text=True, env=env,
+            capture_output=True, text=True, env=env, check=False,
         )
         return p.returncode, p.stdout + p.stderr
 
@@ -109,3 +109,48 @@ def alembic_cfg(fresh_db: PG, monkeypatch):
     monkeypatch.setenv("ALEMBIC_DATABASE_URL", fresh_db.url("app_owner", PASSWORDS["APP_OWNER_PASSWORD"]))
     monkeypatch.chdir(BACKEND)
     return Config(str(BACKEND / "alembic.ini"))
+
+
+# ------------------------------------------------------------ base migrada para tests de módulos
+
+PLATFORM_TABLES = ("audit_log", "invitations", "memberships", "sessions", "users", "tenants")
+
+
+def clear_app_caches() -> None:
+    from app.core.config import get_settings
+    from app.core.db import expected_migration_head, get_engine, get_sessionmaker
+
+    for f in (get_settings, get_engine, get_sessionmaker, expected_migration_head):
+        f.cache_clear()
+
+
+@pytest.fixture(scope="module")
+def migrated_db(pg: PG):
+    """Base `app` recreada y migrada a head UNA vez por módulo (las tablas se vacían por test)."""
+    from alembic import command
+    from alembic.config import Config
+
+    pg.recreate_app_db()
+    code, out = pg.run_sql_file("init.sql")
+    assert code == 0, out
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ALEMBIC_DATABASE_URL", pg.url("app_owner", PASSWORDS["APP_OWNER_PASSWORD"]))
+        mp.chdir(BACKEND)
+        command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
+    return pg
+
+
+@pytest.fixture()
+async def app_db(migrated_db: PG, monkeypatch):
+    """App configurada contra `migrated_db` (rol app_rw), con las tablas de platform vacías."""
+    with migrated_db.admin_conn("app") as c:
+        c.execute("TRUNCATE " + ", ".join(f"platform.{t}" for t in PLATFORM_TABLES) + " CASCADE")
+    monkeypatch.setenv("DATABASE_URL", migrated_db.url("app_rw", PASSWORDS["APP_RW_PASSWORD"]))
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://deco.example.test")
+    monkeypatch.delenv("HATCHET_CLIENT_TOKEN", raising=False)
+    clear_app_caches()
+    yield migrated_db
+    from app.core.db import get_engine
+
+    await get_engine().dispose()
+    clear_app_caches()

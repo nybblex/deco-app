@@ -5,6 +5,7 @@
 \set QUIET on
 
 DO $$
+DECLARE missing text;
 BEGIN
   -- 1. Atributos de roles
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('app_owner','app_rw','app_ro')
@@ -25,6 +26,18 @@ BEGIN
     RAISE EXCEPTION 'FAIL: faltan schemas o no son de app_owner';
   END IF;
   RAISE NOTICE 'OK   roles, extensiones y schemas';
+
+  -- 4. Toda tabla con tenant_id tiene RLS activado y forzado (igual que pg-restore-test.sh)
+  SELECT string_agg(n.nspname || '.' || c.relname, ', ') INTO missing
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind = 'r'
+    AND EXISTS (SELECT 1 FROM pg_attribute a
+                WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+    AND NOT (c.relrowsecurity AND c.relforcerowsecurity);
+  IF missing IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL: tablas con tenant_id sin RLS forzado: %', missing;
+  END IF;
+  RAISE NOTICE 'OK   toda tabla con tenant_id tiene RLS forzado';
 END $$;
 
 BEGIN;
