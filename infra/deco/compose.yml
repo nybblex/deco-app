@@ -40,6 +40,8 @@ services:
       DATABASE_URL: postgresql+psycopg://app_rw:${APP_RW_PASSWORD:?falta APP_RW_PASSWORD}@postgres:5432/app
       APP_ENV: ${APP_ENV:?falta APP_ENV}
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+      # Links que ve el usuario (invitaciones). También lo usa la CLI (`run --rm api python -m app.cli`).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?falta PUBLIC_BASE_URL}
     # Sin puertos publicados: entra solo por el proxy.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]

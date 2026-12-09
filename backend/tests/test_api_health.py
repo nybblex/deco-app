@@ -6,9 +6,8 @@ import httpx
 import psycopg
 import pytest
 from alembic import command
-from sqlalchemy import text
-
 from conftest import PASSWORDS
+from sqlalchemy import text
 
 APP_VERSION = "test-1.2.3"
 
@@ -90,11 +89,11 @@ async def test_deep_sin_hatchet_es_503(api):
 
 
 async def test_deep_ok_con_hatchet_fake(api, monkeypatch):
-    import app.api.health as health
+    from app.api import health
     from app.workers.hatchet import PingOutput
 
     class FakePing:
-        async def aio_run(self, input):  # noqa: A002, ARG002
+        async def aio_run(self, input):
             return PingOutput()
 
     monkeypatch.setenv("HATCHET_CLIENT_TOKEN", "token-falso")

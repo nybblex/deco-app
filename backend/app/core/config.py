@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     app_version: str = "dev"
     db_pool_size: int = 5
     db_max_overflow: int = 5
+    # URL pública de la app, sin barra final (links de invitación). Ej.: https://deco.autoflex.app
+    public_base_url: str = "http://localhost:8000"
 
 
 @lru_cache

@@ -2,6 +2,8 @@
 
 Las consultas de negocio van SIEMPRE dentro de `tenant_session(tenant_id)`:
 sin `app.tenant_id` las policies de RLS no matchean ninguna fila.
+Lo que no es de un tenant (tenants, users, sessions, selector de negocios, aceptar una
+invitación) va en `platform_session(...)`.
 """
 
 from collections.abc import AsyncIterator
@@ -11,7 +13,12 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.core.config import get_settings
 
@@ -34,17 +41,57 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(get_engine(), expire_on_commit=False)
 
 
+_SET_CONTEXT = text(
+    "SELECT set_config('app.tenant_id', :tenant_id, true),"
+    " set_config('app.user_id', :user_id, true),"
+    " set_config('app.invite_token_hash', :invite_token_hash, true)"
+)
+
+
+async def set_context(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID | None = None,
+    user_id: UUID | None = None,
+    invite_token_hash: bytes | None = None,
+) -> None:
+    """Fija el contexto de RLS de la transacción en curso. None = sin setear (la función da NULL).
+
+    Reemplaza los tres valores: lo que no se pasa queda vacío.
+    """
+    await session.execute(
+        _SET_CONTEXT,
+        {
+            "tenant_id": str(UUID(str(tenant_id))) if tenant_id is not None else "",
+            "user_id": str(UUID(str(user_id))) if user_id is not None else "",
+            "invite_token_hash": invite_token_hash.hex() if invite_token_hash is not None else "",
+        },
+    )
+
+
 @asynccontextmanager
-async def tenant_session(tenant_id: UUID) -> AsyncIterator[AsyncSession]:
-    """Sesión + transacción con `app.tenant_id` fijado (local a la transacción).
+async def tenant_session(tenant_id: UUID, user_id: UUID | None = None) -> AsyncIterator[AsyncSession]:
+    """Sesión + transacción con `app.tenant_id` (y opcionalmente `app.user_id`) fijados,
+    locales a la transacción.
 
     Commit al salir sin error; rollback si hay excepción.
     """
     async with get_sessionmaker()() as session, session.begin():
-        await session.execute(
-            text("SELECT set_config('app.tenant_id', :tid, true)"),
-            {"tid": str(UUID(str(tenant_id)))},
-        )
+        await set_context(session, tenant_id=tenant_id, user_id=user_id)
+        yield session
+
+
+@asynccontextmanager
+async def platform_session(
+    user_id: UUID | None = None, invite_token_hash: bytes | None = None
+) -> AsyncIterator[AsyncSession]:
+    """Sesión + transacción SIN tenant: tablas globales (tenants, users, sessions) y, por RLS,
+    las membresías de `user_id` en todos sus tenants o la invitación de `invite_token_hash`.
+
+    Commit al salir sin error; rollback si hay excepción.
+    """
+    async with get_sessionmaker()() as session, session.begin():
+        await set_context(session, user_id=user_id, invite_token_hash=invite_token_hash)
         yield session
 
 
