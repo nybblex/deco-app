@@ -248,5 +248,11 @@ Para `create-platform-user` hace falta una terminal (`ssh -t`), porque pide la c
 ## Configuración
 
 `PUBLIC_BASE_URL`: URL pública sin barra final (`https://deco.autoflex.app`,
-`https://test.deco.autoflex.app`). En `compose.dev.yml` es `http://localhost:8000`. En
-`infra/deco/compose.yml` sale del `.env` y es obligatoria: sin ella, compose no levanta.
+`https://test.deco.autoflex.app`).
+
+- En `infra/deco/compose.yml` se deriva de `APP_DOMAIN`, que ya está en el `.env`:
+  `PUBLIC_BASE_URL: https://${APP_DOMAIN}`. No es otra variable del `.env`, así que no hay nada que
+  agregar en `deco.env` ni en `deco-test.env`, y una variable faltante no puede romper un deploy
+  ni un backup.
+- En `compose.dev.yml` es `http://localhost:8000`.
+- Sin la variable, la app usa `http://localhost:8000` (default de `Settings`).

@@ -35,7 +35,7 @@ backend/
 | `HATCHET_CLIENT_TOKEN` | api, worker | Token del tenant de Hatchet. Sin token la API arranca, pero `/health/deep` da 503 y el worker no inicia. |
 | `APP_ENV` | api | `dev` (default), `prod`… En `prod` no se publican `/docs` ni `/openapi.json`. |
 | `APP_VERSION` | api | Versión que reporta `/health`. En la imagen sale del build arg `APP_VERSION`. |
-| `PUBLIC_BASE_URL` | api, CLI | URL pública sin barra final (links de invitación). Ej.: `https://deco.autoflex.app`. Default `http://localhost:8000`. |
+| `PUBLIC_BASE_URL` | api, CLI | URL pública sin barra final (links de invitación). Default `http://localhost:8000`. En los droplets la arma `infra/deco/compose.yml` a partir de `APP_DOMAIN` (`https://${APP_DOMAIN}`): no va en el `.env`. |
 
 Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo el worker).
 
