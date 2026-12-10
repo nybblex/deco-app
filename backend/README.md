@@ -25,7 +25,12 @@ backend/
       api.py              /api/auth/*, GET /api/tenants/{slug}
       api_team.py         /api/tenants/{slug}/... (equipo, datos del negocio, audit)
       api_admin.py        /api/admin/*
-    cli.py                `python -m app.cli` (create-platform-user, create-tenant)
+    modules/catalog/      categorías, etiquetas, items, unidades, relaciones, packs (docs/modules/catalog.md)
+      service.py          API pública del módulo
+      tags.py             normalización y resolución de etiquetas por nombre
+      schemas.py, api.py  /api/tenants/{slug}/catalog/...
+      seed_demo.py        catálogo de ejemplo (CLI seed-demo-catalog)
+    cli.py                `python -m app.cli` (create-platform-user, create-tenant, reset-link, seed-demo-catalog)
     export_openapi.py     `python -m app.export_openapi`: OpenAPI sin servidor (cliente de web/)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
@@ -126,8 +131,10 @@ uv run alembic revision -m "descripción"   # nueva migración en migrations/ver
 uv run python -m app.cli create-platform-user --email ... --name ... --role superadmin
 uv run python -m app.cli create-tenant --slug ... --name ... --owner-email ... --owner-name ...
 uv run python -m app.cli reset-link --email ...     # link de reset (24 h), último recurso
+uv run python -m app.cli seed-demo-catalog --tenant demo   # catálogo de ejemplo (idempotente)
 # en un droplet, desde /srv/deco:
 docker compose --env-file .env --env-file release.env run --rm api python -m app.cli ...
 ```
 
-Detalle en [docs/modules/platform.md](../docs/modules/platform.md#cli).
+Detalle en [docs/modules/platform.md](../docs/modules/platform.md#cli) y, para el seed, en
+[docs/modules/catalog.md](../docs/modules/catalog.md#datos-de-ejemplo).

@@ -506,6 +506,354 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/tenants/{slug}/catalog/categories": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Categories
+     * @description Árbol completo (archivadas incluidas) con el conteo de items activos.
+     */
+    get: operations["list_categories_api_tenants__slug__catalog_categories_get"];
+    put?: never;
+    /** Create Category */
+    post: operations["create_category_api_tenants__slug__catalog_categories_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/categories/{category_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Category
+     * @description 409 si tiene subcategorías o items.
+     */
+    delete: operations["delete_category_api_tenants__slug__catalog_categories__category_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Category
+     * @description Renombrar, mover (`parent_id`; null = raíz; sin ciclos), reordenar o archivar.
+     */
+    patch: operations["update_category_api_tenants__slug__catalog_categories__category_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Tags
+     * @description Autocompletado: las más usadas primero.
+     */
+    get: operations["list_tags_api_tenants__slug__catalog_tags_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/tags/{tag_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Tag
+     * @description En uso: 409 salvo `force=true` (la quita de items y packs).
+     */
+    delete: operations["delete_tag_api_tenants__slug__catalog_tags__tag_id__delete"];
+    options?: never;
+    head?: never;
+    /** Rename Tag */
+    patch: operations["rename_tag_api_tenants__slug__catalog_tags__tag_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/tags/{tag_id}/merge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Merge Tag
+     * @description Une `tag_id` en `into_tag_id` (mismo tipo) y borra `tag_id`. Devuelve la de destino.
+     */
+    post: operations["merge_tag_api_tenants__slug__catalog_tags__tag_id__merge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Items
+     * @description `category_id` incluye las subcategorías; `tags` (ids, repetible) con `tags_mode` any|all.
+     */
+    get: operations["list_items_api_tenants__slug__catalog_items_get"];
+    put?: never;
+    /** Create Item */
+    post: operations["create_item_api_tenants__slug__catalog_items_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/bulk": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Bulk Update Items
+     * @description Atómica (si un id no existe, no cambia nada), hasta 500 ids.
+     */
+    patch: operations["bulk_update_items_api_tenants__slug__catalog_items_bulk_patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Item */
+    get: operations["get_item_api_tenants__slug__catalog_items__item_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update Item */
+    patch: operations["update_item_api_tenants__slug__catalog_items__item_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Archive Item
+     * @description Si está en packs activos, se archiva igual y `warnings` nombra los packs.
+     */
+    post: operations["archive_item_api_tenants__slug__catalog_items__item_id__archive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/unarchive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unarchive Item */
+    post: operations["unarchive_item_api_tenants__slug__catalog_items__item_id__unarchive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/units": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Units */
+    get: operations["list_units_api_tenants__slug__catalog_items__item_id__units_get"];
+    put?: never;
+    /** Create Unit */
+    post: operations["create_unit_api_tenants__slug__catalog_items__item_id__units_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/units/{unit_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Unit */
+    delete: operations["delete_unit_api_tenants__slug__catalog_items__item_id__units__unit_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Unit */
+    patch: operations["update_unit_api_tenants__slug__catalog_items__item_id__units__unit_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/relations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Add Relation */
+    post: operations["add_relation_api_tenants__slug__catalog_items__item_id__relations_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{item_id}/relations/{related_item_id}/{kind}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove Relation */
+    delete: operations["remove_relation_api_tenants__slug__catalog_items__item_id__relations__related_item_id___kind__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Packs */
+    get: operations["list_packs_api_tenants__slug__catalog_packs_get"];
+    put?: never;
+    /** Create Pack */
+    post: operations["create_pack_api_tenants__slug__catalog_packs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{pack_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Pack */
+    get: operations["get_pack_api_tenants__slug__catalog_packs__pack_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update Pack
+     * @description `items`, si viene, reemplaza la lista completa.
+     */
+    patch: operations["update_pack_api_tenants__slug__catalog_packs__pack_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{pack_id}/archive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Archive Pack */
+    post: operations["archive_pack_api_tenants__slug__catalog_packs__pack_id__archive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{pack_id}/unarchive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Unarchive Pack
+     * @description 409 si alguno de sus items está archivado.
+     */
+    post: operations["unarchive_pack_api_tenants__slug__catalog_packs__pack_id__unarchive_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -795,6 +1143,122 @@ export interface components {
       /** Tenant Ids */
       tenant_ids: string[];
     };
+    /** BulkIn */
+    BulkIn: {
+      /** Item Ids */
+      item_ids: string[];
+      set: components["schemas"]["BulkSetIn"];
+    };
+    /** BulkOut */
+    BulkOut: {
+      /** Updated */
+      updated: number;
+      /** Warnings */
+      warnings: components["schemas"]["WarningOut"][];
+    };
+    /** BulkSetIn */
+    BulkSetIn: {
+      /** Category Id */
+      category_id?: string | null;
+      /** Status */
+      status?: ("active" | "archived") | null;
+      /** Rental Price */
+      rental_price?: string | null;
+      add_tags?: components["schemas"]["TagsIn"] | null;
+      remove_tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** CategoryIn */
+    CategoryIn: {
+      /** Name */
+      name: string;
+      /** Parent Id */
+      parent_id?: string | null;
+      /** Position */
+      position?: number | null;
+    };
+    /** CategoryNode */
+    CategoryNode: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Parent Id */
+      parent_id: string | null;
+      /** Name */
+      name: string;
+      /** Position */
+      position: number;
+      /** Archived */
+      archived: boolean;
+      /** Archived At */
+      archived_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Item Count */
+      item_count: number;
+      /** Total Item Count */
+      total_item_count: number;
+      /** Children */
+      children: components["schemas"]["CategoryNode"][];
+    };
+    /** CategoryOut */
+    CategoryOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Parent Id */
+      parent_id: string | null;
+      /** Name */
+      name: string;
+      /** Position */
+      position: number;
+      /** Archived */
+      archived: boolean;
+      /** Archived At */
+      archived_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** CategoryPatchIn */
+    CategoryPatchIn: {
+      /** Name */
+      name?: string | null;
+      /** Parent Id */
+      parent_id?: string | null;
+      /** Position */
+      position?: number | null;
+      /** Archived */
+      archived?: boolean | null;
+    };
+    /** CategoryRef */
+    CategoryRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
@@ -829,6 +1293,260 @@ export interface components {
       email: string;
       /** Role */
       role: string;
+    };
+    /** ItemDetail */
+    ItemDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      category: components["schemas"]["CategoryRef"] | null;
+      /** Size Label */
+      size_label: string | null;
+      /** Material */
+      material: string | null;
+      /** Weight Kg */
+      weight_kg: string | null;
+      /** Length Cm */
+      length_cm: string | null;
+      /** Width Cm */
+      width_cm: string | null;
+      /** Height Cm */
+      height_cm: string | null;
+      /** Stock Quantity */
+      stock_quantity: number;
+      /** Track Units */
+      track_units: boolean;
+      /** Rental Price */
+      rental_price: string;
+      /** Replacement Cost */
+      replacement_cost: string | null;
+      /** Currency */
+      currency: string;
+      /** Setup Minutes */
+      setup_minutes: number | null;
+      /** Notes */
+      notes: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      tags: components["schemas"]["TagGroups"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Units */
+      units: components["schemas"]["UnitOut"][];
+      relations: components["schemas"]["ItemRelations"];
+      /** Packs */
+      packs: components["schemas"]["ItemPackRef"][];
+      /** Warnings */
+      warnings: components["schemas"]["WarningOut"][];
+    };
+    /** ItemIn */
+    ItemIn: {
+      /** Code */
+      code?: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description?: string | null;
+      /** Category Id */
+      category_id?: string | null;
+      /** Size Label */
+      size_label?: string | null;
+      /** Material */
+      material?: string | null;
+      /** Weight Kg */
+      weight_kg?: number | string | null;
+      /** Length Cm */
+      length_cm?: number | string | null;
+      /** Width Cm */
+      width_cm?: number | string | null;
+      /** Height Cm */
+      height_cm?: number | string | null;
+      /** Stock Quantity */
+      stock_quantity?: number | null;
+      /**
+       * Track Units
+       * @default false
+       */
+      track_units: boolean;
+      /**
+       * Rental Price
+       * @description Monto decimal como string
+       * @example 25.00
+       */
+      rental_price: string;
+      /** Replacement Cost */
+      replacement_cost?: string | null;
+      /** Setup Minutes */
+      setup_minutes?: number | null;
+      /** Notes */
+      notes?: string | null;
+      tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** ItemOut */
+    ItemOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      category: components["schemas"]["CategoryRef"] | null;
+      /** Size Label */
+      size_label: string | null;
+      /** Material */
+      material: string | null;
+      /** Weight Kg */
+      weight_kg: string | null;
+      /** Length Cm */
+      length_cm: string | null;
+      /** Width Cm */
+      width_cm: string | null;
+      /** Height Cm */
+      height_cm: string | null;
+      /** Stock Quantity */
+      stock_quantity: number;
+      /** Track Units */
+      track_units: boolean;
+      /** Rental Price */
+      rental_price: string;
+      /** Replacement Cost */
+      replacement_cost: string | null;
+      /** Currency */
+      currency: string;
+      /** Setup Minutes */
+      setup_minutes: number | null;
+      /** Notes */
+      notes: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      tags: components["schemas"]["TagGroups"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** ItemPackRef */
+    ItemPackRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      /** Quantity */
+      quantity: number;
+    };
+    /** ItemPatchIn */
+    ItemPatchIn: {
+      /** Code */
+      code?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Description */
+      description?: string | null;
+      /** Category Id */
+      category_id?: string | null;
+      /** Size Label */
+      size_label?: string | null;
+      /** Material */
+      material?: string | null;
+      /** Weight Kg */
+      weight_kg?: number | string | null;
+      /** Length Cm */
+      length_cm?: number | string | null;
+      /** Width Cm */
+      width_cm?: number | string | null;
+      /** Height Cm */
+      height_cm?: number | string | null;
+      /** Stock Quantity */
+      stock_quantity?: number | null;
+      /** Track Units */
+      track_units?: boolean | null;
+      /** Rental Price */
+      rental_price?: string | null;
+      /** Replacement Cost */
+      replacement_cost?: string | null;
+      /** Setup Minutes */
+      setup_minutes?: number | null;
+      /** Notes */
+      notes?: string | null;
+      tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** ItemRef */
+    ItemRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+    };
+    /** ItemRelations */
+    ItemRelations: {
+      /** Outgoing */
+      outgoing: components["schemas"]["RelationOut"][];
+      /** Incoming */
+      incoming: components["schemas"]["RelationOut"][];
+    };
+    /** ItemsPage */
+    ItemsPage: {
+      /** Items */
+      items: components["schemas"]["ItemOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
     };
     /** LoginIn */
     LoginIn: {
@@ -936,6 +1654,123 @@ export interface components {
        */
       expires_at: string;
     };
+    /** PackIn */
+    PackIn: {
+      /** Code */
+      code?: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description?: string | null;
+      /**
+       * Price
+       * @description Monto decimal como string
+       * @example 25.00
+       */
+      price: string;
+      /** Items */
+      items: components["schemas"]["PackLineIn"][];
+      tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** PackLineIn */
+    PackLineIn: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /**
+       * Quantity
+       * @default 1
+       */
+      quantity: number;
+    };
+    /** PackLineOut */
+    PackLineOut: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      /** Quantity */
+      quantity: number;
+      /** Rental Price */
+      rental_price: string;
+    };
+    /** PackOut */
+    PackOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      /** Price */
+      price: string;
+      /** Currency */
+      currency: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      /** Items */
+      items: components["schemas"]["PackLineOut"][];
+      /** Item Count */
+      item_count: number;
+      /** Items Rental Total */
+      items_rental_total: string;
+      tags: components["schemas"]["TagGroups"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** PackPatchIn */
+    PackPatchIn: {
+      /** Code */
+      code?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Description */
+      description?: string | null;
+      /** Price */
+      price?: string | null;
+      /** Items */
+      items?: components["schemas"]["PackLineIn"][] | null;
+      tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** PacksPage */
+    PacksPage: {
+      /** Items */
+      items: components["schemas"]["PackOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
     /** PasswordIn */
     PasswordIn: {
       /** Current Password */
@@ -1021,6 +1856,123 @@ export interface components {
       name: string;
       /** Platform Role */
       platform_role: string;
+    };
+    /** RelationCreatedOut */
+    RelationCreatedOut: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /**
+       * Related Item Id
+       * Format: uuid
+       */
+      related_item_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "goes_with" | "requires" | "substitutes";
+      /** Note */
+      note: string | null;
+      item: components["schemas"]["ItemRef"];
+    };
+    /** RelationIn */
+    RelationIn: {
+      /**
+       * Related Item Id
+       * Format: uuid
+       */
+      related_item_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "goes_with" | "requires" | "substitutes";
+      /** Note */
+      note?: string | null;
+    };
+    /** RelationOut */
+    RelationOut: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "goes_with" | "requires" | "substitutes";
+      /** Note */
+      note: string | null;
+      item: components["schemas"]["ItemRef"];
+    };
+    /** TagGroups */
+    TagGroups: {
+      /** Colors */
+      colors: components["schemas"]["TagRef"][];
+      /** Styles */
+      styles: components["schemas"]["TagRef"][];
+      /** Themes */
+      themes: components["schemas"]["TagRef"][];
+      /** Tags */
+      tags: components["schemas"]["TagRef"][];
+    };
+    /** TagMergeIn */
+    TagMergeIn: {
+      /**
+       * Into Tag Id
+       * Format: uuid
+       */
+      into_tag_id: string;
+    };
+    /** TagOut */
+    TagOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "color" | "style" | "theme" | "tag";
+      /** Name */
+      name: string;
+      /** Item Count */
+      item_count: number;
+      /** Pack Count */
+      pack_count: number;
+      /** Usage Count */
+      usage_count: number;
+    };
+    /** TagRef */
+    TagRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+    };
+    /** TagRenameIn */
+    TagRenameIn: {
+      /** Name */
+      name: string;
+    };
+    /**
+     * TagsIn
+     * @description Etiquetas por nombre y por tipo. Se crean las que no existen ("Rosa" = "rosa" = "rósa").
+     *     En un PATCH, un grupo que no se manda (o null) no se toca; `[]` lo vacía.
+     */
+    TagsIn: {
+      /** Colors */
+      colors?: string[] | null;
+      /** Styles */
+      styles?: string[] | null;
+      /** Themes */
+      themes?: string[] | null;
+      /** Tags */
+      tags?: string[] | null;
     };
     /** TenantCreateIn */
     TenantCreateIn: {
@@ -1129,6 +2081,60 @@ export interface components {
       /** Status */
       status: string;
     };
+    /** UnitIn */
+    UnitIn: {
+      /** Code */
+      code: string;
+      /**
+       * Status
+       * @default available
+       * @enum {string}
+       */
+      status: "available" | "maintenance" | "retired";
+      /** Notes */
+      notes?: string | null;
+    };
+    /** UnitOut */
+    UnitOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /** Code */
+      code: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "available" | "maintenance" | "retired";
+      /** Notes */
+      notes: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** UnitPatchIn */
+    UnitPatchIn: {
+      /** Code */
+      code?: string | null;
+      /** Status */
+      status?: ("available" | "maintenance" | "retired") | null;
+      /** Notes */
+      notes?: string | null;
+    };
     /** UserAccessOut */
     UserAccessOut: {
       /** Tenants */
@@ -1178,6 +2184,20 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /**
+     * WarningOut
+     * @description Aviso (la operación se hizo igual). `message` en el idioma del request.
+     */
+    WarningOut: {
+      /** Code */
+      code: string;
+      /** Message */
+      message: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
     };
   };
   responses: never;
@@ -2277,6 +3297,937 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlatformAuditPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_categories_api_tenants__slug__catalog_categories_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CategoryNode"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_category_api_tenants__slug__catalog_categories_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CategoryIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CategoryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_category_api_tenants__slug__catalog_categories__category_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_category_api_tenants__slug__catalog_categories__category_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        category_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CategoryPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CategoryOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_tags_api_tenants__slug__catalog_tags_get: {
+    parameters: {
+      query?: {
+        kind?: ("color" | "style" | "theme" | "tag") | null;
+        q?: string | null;
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TagOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_tag_api_tenants__slug__catalog_tags__tag_id__delete: {
+    parameters: {
+      query?: {
+        force?: boolean;
+      };
+      header?: never;
+      path: {
+        tag_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_tag_api_tenants__slug__catalog_tags__tag_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tag_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TagRenameIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TagOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  merge_tag_api_tenants__slug__catalog_tags__tag_id__merge_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tag_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TagMergeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TagOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_items_api_tenants__slug__catalog_items_get: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        category_id?: string | null;
+        tags?: string[] | null;
+        tags_mode?: "any" | "all";
+        status?: "active" | "archived" | "all";
+        track_units?: boolean | null;
+        sort?:
+          | "name"
+          | "-name"
+          | "updated_at"
+          | "-updated_at"
+          | "rental_price"
+          | "-rental_price"
+          | "stock_quantity"
+          | "-stock_quantity";
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemsPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_item_api_tenants__slug__catalog_items_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  bulk_update_items_api_tenants__slug__catalog_items_bulk_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BulkIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BulkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_item_api_tenants__slug__catalog_items__item_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_item_api_tenants__slug__catalog_items__item_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ItemPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  archive_item_api_tenants__slug__catalog_items__item_id__archive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unarchive_item_api_tenants__slug__catalog_items__item_id__unarchive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ItemDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_units_api_tenants__slug__catalog_items__item_id__units_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnitOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_unit_api_tenants__slug__catalog_items__item_id__units_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnitIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_unit_api_tenants__slug__catalog_items__item_id__units__unit_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        unit_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_unit_api_tenants__slug__catalog_items__item_id__units__unit_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        unit_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnitPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnitOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_relation_api_tenants__slug__catalog_items__item_id__relations_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RelationIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RelationCreatedOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_relation_api_tenants__slug__catalog_items__item_id__relations__related_item_id___kind__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+        related_item_id: string;
+        kind: "goes_with" | "requires" | "substitutes";
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_packs_api_tenants__slug__catalog_packs_get: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        tags?: string[] | null;
+        tags_mode?: "any" | "all";
+        status?: "active" | "archived" | "all";
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PacksPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_pack_api_tenants__slug__catalog_packs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PackIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PackOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_pack_api_tenants__slug__catalog_packs__pack_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pack_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PackOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_pack_api_tenants__slug__catalog_packs__pack_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pack_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PackPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PackOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  archive_pack_api_tenants__slug__catalog_packs__pack_id__archive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pack_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PackOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unarchive_pack_api_tenants__slug__catalog_packs__pack_id__unarchive_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pack_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PackOut"];
         };
       };
       /** @description Validation Error */

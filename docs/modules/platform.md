@@ -727,6 +727,9 @@ python -m app.cli create-tenant --slug fiestas-sv --name "Fiestas SV" \
 python -m app.cli reset-link --email ana@example.com
 #   imprime {PUBLIC_BASE_URL}/console/account/{token}  (reset, 24 h, un solo uso)
 #   recuperación de último recurso: por ejemplo, si se pierde el acceso del único superadmin
+
+python -m app.cli seed-demo-catalog --tenant demo [--force]
+#   catálogo de ejemplo, idempotente (ver docs/modules/catalog.md)
 ```
 
 En un droplet (desde `/srv/deco`, con la imagen del release actual):
