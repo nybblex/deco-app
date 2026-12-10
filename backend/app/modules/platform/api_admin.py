@@ -3,8 +3,7 @@
 admin y superadmin, salvo los endpoints marcados como solo superadmin.
 """
 
-from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -13,6 +12,19 @@ from pydantic import BaseModel, Field
 from app.modules.platform import admin, service
 from app.modules.platform.auth import AuthUser
 from app.modules.platform.deps import require_platform_role
+from app.modules.platform.schemas import (
+    AdminTenantBase,
+    AdminTenantDetail,
+    AdminTenantPage,
+    AdminUserDetail,
+    AdminUserOut,
+    AdminUserPage,
+    BrokerOut,
+    OneTimeLinkOut,
+    PlatformAuditPage,
+    PlatformUserCreatedOut,
+    TenantCreatedOut,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -27,6 +39,7 @@ class TenantCreateIn(BaseModel):
     name: str = Field(max_length=200)
     timezone: str = Field(default=service.DEFAULT_TIMEZONE, max_length=64)
     default_locale: str = Field(default=service.DEFAULT_LOCALE, max_length=10)
+    country: str = Field(default=service.DEFAULT_COUNTRY, max_length=2)
     owner_email: str = Field(max_length=320)
     owner_name: str = Field(max_length=200)
 
@@ -35,6 +48,7 @@ class TenantPatchIn(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     timezone: str | None = Field(default=None, max_length=64)
     default_locale: str | None = Field(default=None, max_length=10)
+    country: str | None = Field(default=None, max_length=2)
 
 
 class TenantDeleteIn(BaseModel):
@@ -65,26 +79,6 @@ class PlatformUserIn(BaseModel):
     platform_role: str = Field(max_length=20)
 
 
-class AdminTenantOut(BaseModel):
-    id: UUID
-    slug: str
-    name: str
-    status: str
-    timezone: str
-    default_locale: str
-    currency: str
-    created_at: datetime
-    active_members: int
-    last_activity_at: datetime | None
-
-
-class AdminTenantPage(BaseModel):
-    items: list[AdminTenantOut]
-    total: int
-    limit: int
-    offset: int
-
-
 # ======================================================================= negocios
 
 
@@ -100,34 +94,38 @@ async def list_tenants(
 
 
 @router.post("/tenants", status_code=201)
-async def create_tenant(body: TenantCreateIn, actor: Admin) -> dict[str, Any]:
+async def create_tenant(body: TenantCreateIn, actor: Admin) -> TenantCreatedOut:
     created, link = await admin.create_tenant(
         actor, slug=body.slug, name=body.name, timezone=body.timezone, locale=body.default_locale,
-        owner_email=body.owner_email, owner_name=body.owner_name,
+        country=body.country, owner_email=body.owner_email, owner_name=body.owner_name,
     )
     detail = await admin.get_tenant_detail(created.tenant_id)
-    return {"tenant": detail, "owner_invitation_link": link, "invitation_id": str(created.invitation_id)}
+    return {
+        "tenant": detail, "owner_invitation_link": link,
+        "owner_invitation_expires_at": created.invite_expires_at, "invitation_id": str(created.invitation_id),
+    }
 
 
 @router.get("/tenants/{tenant_id}")
-async def get_tenant(tenant_id: UUID, _: Admin) -> dict[str, Any]:
+async def get_tenant(tenant_id: UUID, _: Admin) -> AdminTenantDetail:
     return await admin.get_tenant_detail(tenant_id)
 
 
 @router.patch("/tenants/{tenant_id}")
-async def update_tenant(tenant_id: UUID, body: TenantPatchIn, actor: Admin) -> dict[str, Any]:
+async def update_tenant(tenant_id: UUID, body: TenantPatchIn, actor: Admin) -> AdminTenantBase:
     return await admin.update_tenant(
         actor, tenant_id, name=body.name, timezone=body.timezone, default_locale=body.default_locale,
+        country=body.country,
     )
 
 
 @router.post("/tenants/{tenant_id}/suspend")
-async def suspend_tenant(tenant_id: UUID, actor: Superadmin) -> dict[str, Any]:
+async def suspend_tenant(tenant_id: UUID, actor: Superadmin) -> AdminTenantBase:
     return await admin.set_tenant_status(actor, tenant_id, "suspended")
 
 
 @router.post("/tenants/{tenant_id}/reactivate")
-async def reactivate_tenant(tenant_id: UUID, actor: Superadmin) -> dict[str, Any]:
+async def reactivate_tenant(tenant_id: UUID, actor: Superadmin) -> AdminTenantBase:
     return await admin.set_tenant_status(actor, tenant_id, "active")
 
 
@@ -148,39 +146,45 @@ async def list_users(
     status: Annotated[str | None, Query(max_length=20)] = None,
     limit: Limit = 50,
     offset: Offset = 0,
-) -> dict[str, Any]:
+) -> AdminUserPage:
     return await admin.list_users(q, platform_role, status, limit, offset)
 
 
 @router.post("/users/brokers", status_code=201)
-async def create_broker(body: BrokerCreateIn, actor: Admin) -> dict[str, Any]:
+async def create_broker(body: BrokerCreateIn, actor: Admin) -> BrokerOut:
     return await admin.create_broker(actor, body.email, body.name, body.tenant_ids)
 
 
 @router.put("/users/{user_id}/broker-tenants")
-async def set_broker_tenants(user_id: UUID, body: BrokerTenantsIn, actor: Admin) -> dict[str, Any]:
+async def set_broker_tenants(user_id: UUID, body: BrokerTenantsIn, actor: Admin) -> BrokerOut:
     return await admin.set_broker_tenants(actor, user_id, body.tenant_ids)
 
 
 @router.post("/users/{user_id}/reset-link", status_code=201)
-async def reset_link(user_id: UUID, actor: Admin) -> dict[str, Any]:
-    return {"link": await admin.reset_link(actor, user_id)}
+async def reset_link(user_id: UUID, actor: Admin) -> OneTimeLinkOut:
+    return await admin.reset_link(actor, user_id)
+
+
+@router.get("/users/{user_id}")
+async def get_user(user_id: UUID, _: Admin) -> AdminUserDetail:
+    """Ficha: datos y accesos (negocios y rol en cada uno)."""
+    return await admin.get_user_detail(user_id)
 
 
 @router.patch("/users/{user_id}")
-async def update_user(user_id: UUID, body: UserPatchIn, actor: Admin) -> dict[str, Any]:
+async def update_user(user_id: UUID, body: UserPatchIn, actor: Admin) -> AdminUserOut:
     if body.status is None:
         return await admin.get_user(user_id)
     return await admin.set_user_status(actor, user_id, body.status)
 
 
 @router.patch("/users/{user_id}/platform-role")
-async def set_platform_role(user_id: UUID, body: PlatformRoleIn, actor: Superadmin) -> dict[str, Any]:
+async def set_platform_role(user_id: UUID, body: PlatformRoleIn, actor: Superadmin) -> AdminUserOut:
     return await admin.set_platform_role(actor, user_id, body.platform_role)
 
 
 @router.post("/users/platform", status_code=201)
-async def create_platform_user(body: PlatformUserIn, actor: Superadmin) -> dict[str, Any]:
+async def create_platform_user(body: PlatformUserIn, actor: Superadmin) -> PlatformUserCreatedOut:
     return await admin.create_platform_user(actor, body.email, body.name, body.platform_role)
 
 
@@ -188,5 +192,5 @@ async def create_platform_user(body: PlatformUserIn, actor: Superadmin) -> dict[
 
 
 @router.get("/audit")
-async def platform_audit(_: Superadmin, limit: Limit = 50, offset: Offset = 0) -> dict[str, Any]:
+async def platform_audit(_: Superadmin, limit: Limit = 50, offset: Offset = 0) -> PlatformAuditPage:
     return await admin.list_platform_audit(limit, offset)

@@ -441,7 +441,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /**
+     * Get User
+     * @description Ficha: datos y accesos (negocios y rol en cada uno).
+     */
+    get: operations["get_user_api_admin_users__user_id__get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -527,6 +531,72 @@ export interface components {
       /** Password */
       password: string;
     };
+    /** AdminTenantBase */
+    AdminTenantBase: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /** Status */
+      status: string;
+      /** Timezone */
+      timezone: string;
+      /** Default Locale */
+      default_locale: string;
+      /** Currency */
+      currency: string;
+      /** Country */
+      country: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** AdminTenantDetail */
+    AdminTenantDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /** Status */
+      status: string;
+      /** Timezone */
+      timezone: string;
+      /** Default Locale */
+      default_locale: string;
+      /** Currency */
+      currency: string;
+      /** Country */
+      country: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Active Members */
+      active_members: number;
+      /** Last Activity At */
+      last_activity_at: string | null;
+      /** Owners */
+      owners: components["schemas"]["TenantPersonOut"][];
+      /** Brokers */
+      brokers: components["schemas"]["TenantPersonOut"][];
+      /** Members By Role */
+      members_by_role: {
+        [key: string]: number;
+      };
+    };
     /** AdminTenantOut */
     AdminTenantOut: {
       /**
@@ -546,6 +616,8 @@ export interface components {
       default_locale: string;
       /** Currency */
       currency: string;
+      /** Country */
+      country: string;
       /**
        * Created At
        * Format: date-time
@@ -567,6 +639,126 @@ export interface components {
       /** Offset */
       offset: number;
     };
+    /** AdminUserDetail */
+    AdminUserDetail: {
+      user: components["schemas"]["AdminUserOut"];
+      /** Memberships */
+      memberships: components["schemas"]["UserMembershipOut"][];
+    };
+    /** AdminUserListItem */
+    AdminUserListItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Name */
+      name: string;
+      /** Platform Role */
+      platform_role: string | null;
+      /** Status */
+      status: string;
+      /** Locale */
+      locale: string;
+      /** Has Password */
+      has_password: boolean;
+      /** Last Login At */
+      last_login_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      access: components["schemas"]["UserAccessOut"];
+    };
+    /** AdminUserOut */
+    AdminUserOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Name */
+      name: string;
+      /** Platform Role */
+      platform_role: string | null;
+      /** Status */
+      status: string;
+      /** Locale */
+      locale: string;
+      /** Has Password */
+      has_password: boolean;
+      /** Last Login At */
+      last_login_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** AdminUserPage */
+    AdminUserPage: {
+      /** Items */
+      items: components["schemas"]["AdminUserListItem"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
+    /** AuditActorOut */
+    AuditActorOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+    };
+    /** AuditItemOut */
+    AuditItemOut: {
+      /** Id */
+      id: number;
+      /** Action */
+      action: string;
+      /** Entity */
+      entity: string;
+      /** Entity Id */
+      entity_id: string | null;
+      /** Data */
+      data: {
+        [key: string]: unknown;
+      };
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      actor: components["schemas"]["AuditActorOut"] | null;
+      /** Actor Platform Role */
+      actor_platform_role: string | null;
+      /** Via Platform Role */
+      via_platform_role: boolean;
+    };
+    /** AuditPage */
+    AuditPage: {
+      /** Items */
+      items: components["schemas"]["AuditItemOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
     /** BrokerCreateIn */
     BrokerCreateIn: {
       /** Email */
@@ -575,6 +767,28 @@ export interface components {
       name: string;
       /** Tenant Ids */
       tenant_ids: string[];
+    };
+    /** BrokerOut */
+    BrokerOut: {
+      user: components["schemas"]["AdminUserOut"];
+      /** Tenants */
+      tenants: components["schemas"]["BrokerTenantOut"][];
+      /** Activation Link */
+      activation_link: string | null;
+      /** Activation Expires At */
+      activation_expires_at: string | null;
+    };
+    /** BrokerTenantOut */
+    BrokerTenantOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
     };
     /** BrokerTenantsIn */
     BrokerTenantsIn: {
@@ -585,6 +799,12 @@ export interface components {
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
+    };
+    /** InvitationLinkOut */
+    InvitationLinkOut: {
+      invitation: components["schemas"]["PendingInvitationOut"];
+      /** Link */
+      link: string;
     };
     /** InvitationOut */
     InvitationOut: {
@@ -660,12 +880,61 @@ export interface components {
       /** Platform Role */
       platform_role: string | null;
     };
+    /** MemberOut */
+    MemberOut: {
+      /**
+       * Membership Id
+       * Format: uuid
+       */
+      membership_id: string;
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+      /** Role */
+      role: string;
+      /** Status */
+      status: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
     /** MemberPatchIn */
     MemberPatchIn: {
       /** Role */
       role?: string | null;
       /** Status */
       status?: string | null;
+    };
+    /** MembersPage */
+    MembersPage: {
+      /** Items */
+      items: components["schemas"]["MemberOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+      /** Invitations */
+      invitations: components["schemas"]["PendingInvitationOut"][];
+    };
+    /** OneTimeLinkOut */
+    OneTimeLinkOut: {
+      /** Link */
+      link: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
     };
     /** PasswordIn */
     PasswordIn: {
@@ -674,10 +943,75 @@ export interface components {
       /** New Password */
       new_password: string;
     };
+    /** PendingInvitationOut */
+    PendingInvitationOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Email */
+      email: string;
+      /** Role */
+      role: string;
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** PlatformAuditItemOut */
+    PlatformAuditItemOut: {
+      /** Id */
+      id: number;
+      /** Action */
+      action: string;
+      /** Entity */
+      entity: string;
+      /** Entity Id */
+      entity_id: string | null;
+      /** Data */
+      data: {
+        [key: string]: unknown;
+      };
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      actor: components["schemas"]["AuditActorOut"] | null;
+    };
+    /** PlatformAuditPage */
+    PlatformAuditPage: {
+      /** Items */
+      items: components["schemas"]["PlatformAuditItemOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
     /** PlatformRoleIn */
     PlatformRoleIn: {
       /** Platform Role */
       platform_role: string | null;
+    };
+    /** PlatformUserCreatedOut */
+    PlatformUserCreatedOut: {
+      user: components["schemas"]["AdminUserOut"];
+      /** Activation Link */
+      activation_link: string;
+      /**
+       * Activation Expires At
+       * Format: date-time
+       */
+      activation_expires_at: string;
     };
     /** PlatformUserIn */
     PlatformUserIn: {
@@ -704,10 +1038,31 @@ export interface components {
        * @default es
        */
       default_locale: string;
+      /**
+       * Country
+       * @default SV
+       */
+      country: string;
       /** Owner Email */
       owner_email: string;
       /** Owner Name */
       owner_name: string;
+    };
+    /** TenantCreatedOut */
+    TenantCreatedOut: {
+      tenant: components["schemas"]["AdminTenantDetail"];
+      /** Owner Invitation Link */
+      owner_invitation_link: string;
+      /**
+       * Owner Invitation Expires At
+       * Format: date-time
+       */
+      owner_invitation_expires_at: string;
+      /**
+       * Invitation Id
+       * Format: uuid
+       */
+      invitation_id: string;
     };
     /** TenantDeleteIn */
     TenantDeleteIn: {
@@ -717,7 +1072,10 @@ export interface components {
        */
       confirm_slug: string;
     };
-    /** TenantOut */
+    /**
+     * TenantOut
+     * @description Negocio visto desde adentro (`/api/tenants/{slug}`), con el rol de quien pregunta.
+     */
     TenantOut: {
       /**
        * Id
@@ -734,6 +1092,8 @@ export interface components {
       default_locale: string;
       /** Currency */
       currency: string;
+      /** Country */
+      country: string;
       /** Role */
       role: string;
       /** Via Platform Role */
@@ -747,6 +1107,59 @@ export interface components {
       timezone?: string | null;
       /** Default Locale */
       default_locale?: string | null;
+      /** Country */
+      country?: string | null;
+    };
+    /** TenantPersonOut */
+    TenantPersonOut: {
+      /**
+       * Membership Id
+       * Format: uuid
+       */
+      membership_id: string;
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** Name */
+      name: string;
+      /** Email */
+      email: string;
+      /** Status */
+      status: string;
+    };
+    /** UserAccessOut */
+    UserAccessOut: {
+      /** Tenants */
+      tenants: number;
+      /** Roles */
+      roles: {
+        [key: string]: number;
+      };
+    };
+    /** UserMembershipOut */
+    UserMembershipOut: {
+      /**
+       * Membership Id
+       * Format: uuid
+       */
+      membership_id: string;
+      /**
+       * Tenant Id
+       * Format: uuid
+       */
+      tenant_id: string;
+      /** Slug */
+      slug: string;
+      /** Name */
+      name: string;
+      /** Tenant Status */
+      tenant_status: string;
+      /** Role */
+      role: string;
+      /** Status */
+      status: string;
     };
     /** UserPatchIn */
     UserPatchIn: {
@@ -1134,9 +1547,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["TenantOut"];
         };
       };
       /** @description Validation Error */
@@ -1170,9 +1581,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["MembersPage"];
         };
       };
       /** @description Validation Error */
@@ -1207,9 +1616,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["InvitationLinkOut"];
         };
       };
       /** @description Validation Error */
@@ -1241,9 +1648,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["InvitationLinkOut"];
         };
       };
       /** @description Validation Error */
@@ -1309,9 +1714,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["MemberOut"];
         };
       };
       /** @description Validation Error */
@@ -1345,9 +1748,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AuditPage"];
         };
       };
       /** @description Validation Error */
@@ -1414,9 +1815,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["TenantCreatedOut"];
         };
       };
       /** @description Validation Error */
@@ -1447,9 +1846,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminTenantDetail"];
         };
       };
       /** @description Validation Error */
@@ -1517,9 +1914,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminTenantBase"];
         };
       };
       /** @description Validation Error */
@@ -1550,9 +1945,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminTenantBase"];
         };
       };
       /** @description Validation Error */
@@ -1583,9 +1976,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminTenantBase"];
         };
       };
       /** @description Validation Error */
@@ -1620,9 +2011,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminUserPage"];
         };
       };
       /** @description Validation Error */
@@ -1655,9 +2044,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["BrokerOut"];
         };
       };
       /** @description Validation Error */
@@ -1692,9 +2079,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["BrokerOut"];
         };
       };
       /** @description Validation Error */
@@ -1725,9 +2110,38 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["OneTimeLinkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_user_api_admin_users__user_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminUserDetail"];
         };
       };
       /** @description Validation Error */
@@ -1762,9 +2176,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminUserOut"];
         };
       };
       /** @description Validation Error */
@@ -1799,9 +2211,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["AdminUserOut"];
         };
       };
       /** @description Validation Error */
@@ -1834,9 +2244,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["PlatformUserCreatedOut"];
         };
       };
       /** @description Validation Error */
@@ -1868,9 +2276,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            [key: string]: unknown;
-          };
+          "application/json": components["schemas"]["PlatformAuditPage"];
         };
       };
       /** @description Validation Error */

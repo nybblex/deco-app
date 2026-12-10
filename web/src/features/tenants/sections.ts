@@ -1,11 +1,16 @@
-/** Secciones del negocio (/console/{slug}/{sección}). En esta entrega solo Inicio está habilitada. */
+import { canManage, isOwnerLevel } from "@/lib/permissions";
+
+/**
+ * Secciones del negocio (/console/{slug}/{sección}). `visible(role)`: quién la ve en el menú
+ * (el backend igual valida cada endpoint).
+ */
 export const SECTIONS = [
-  { id: "home", path: "", enabled: true },
-  { id: "catalog", path: "catalog", enabled: false },
-  { id: "quotes", path: "quotes", enabled: false },
-  { id: "bookings", path: "bookings", enabled: false },
-  { id: "team", path: "team", enabled: false },
-  { id: "settings", path: "settings", enabled: false },
+  { id: "home", path: "", enabled: true, visible: () => true },
+  { id: "catalog", path: "catalog", enabled: false, visible: () => true },
+  { id: "quotes", path: "quotes", enabled: false, visible: () => true },
+  { id: "bookings", path: "bookings", enabled: false, visible: () => true },
+  { id: "team", path: "team", enabled: true, visible: (role?: string) => canManage(role) },
+  { id: "settings", path: "settings", enabled: true, visible: (role?: string) => isOwnerLevel(role) },
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]["id"];

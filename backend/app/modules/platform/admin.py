@@ -23,7 +23,7 @@ from sqlalchemy import func, select, update
 from app.core.db import platform_session, set_context
 from app.core.errors import DomainError
 from app.modules.platform import service
-from app.modules.platform.accounts import issue_account_token
+from app.modules.platform.accounts import IssuedToken, issue_account_token
 from app.modules.platform.auth import AuthUser
 from app.modules.platform.models import (
     AuditLog,
@@ -46,7 +46,8 @@ def page(items: list, total: int, limit: int, offset: int) -> dict[str, Any]:
 def tenant_payload(t: service.TenantInfo | Tenant) -> dict[str, Any]:
     return {
         "id": str(t.id), "slug": t.slug, "name": t.name, "status": t.status, "timezone": t.timezone,
-        "default_locale": t.default_locale, "currency": t.currency, "created_at": t.created_at.isoformat(),
+        "default_locale": t.default_locale, "currency": t.currency, "country": t.country,
+        "created_at": t.created_at.isoformat(),
     }
 
 
@@ -118,7 +119,7 @@ async def list_tenants(q: str | None, status: str | None, limit: int, offset: in
     return page(items, total, limit, offset)
 
 
-async def create_tenant(actor: AuthUser, **kwargs) -> tuple[service.CreatedTenant, str]:
+async def create_tenant(actor: AuthUser, **kwargs) -> tuple[service.CreatedTenant, str]:  # (creado, link)
     created = await service.create_tenant(created_by=actor.id, **kwargs)
     return created, service.invite_link(created.invite_token)
 
@@ -287,12 +288,13 @@ async def _broker_tenant_ids(s, user_id: UUID) -> list[UUID]:
     )).all())
 
 
-def _broker_result(user: User, tenants: list[Tenant], link: str | None) -> dict[str, Any]:
+def _broker_result(user: User, tenants: list[Tenant], issued: IssuedToken | None) -> dict[str, Any]:
     tenants = sorted(tenants, key=lambda t: (t.name, t.slug))
     return {
         "user": user_payload(user),
         "tenants": [{"id": str(t.id), "slug": t.slug, "name": t.name} for t in tenants],
-        "activation_link": link,
+        "activation_link": service.account_link(issued.token) if issued else None,
+        "activation_expires_at": issued.expires_at.isoformat() if issued else None,
     }
 
 
@@ -313,13 +315,13 @@ async def create_broker(actor: AuthUser, email: str, name: str, tenant_ids: list
             await s.refresh(user)
         for t in tenants:
             await _assign_broker(s, actor, user, t)
-        link = None
+        issued = None
         if user.password_hash is None and user.status == "active":
-            link = service.account_link(await issue_account_token(s, user.id, "activate", actor.id))
+            issued = await issue_account_token(s, user.id, "activate", actor.id)
         await set_context(s, user_id=user.id)
         all_ids = await _broker_tenant_ids(s, user.id)
         all_tenants = [await s.get(Tenant, tid) for tid in all_ids]
-        return _broker_result(user, all_tenants, link)
+        return _broker_result(user, all_tenants, issued)
 
 
 async def set_broker_tenants(actor: AuthUser, user_id: UUID, tenant_ids: list[UUID]) -> dict[str, Any]:
@@ -342,18 +344,18 @@ async def set_broker_tenants(actor: AuthUser, user_id: UUID, tenant_ids: list[UU
 # --------------------------------------------------------- cuentas, estado y roles
 
 
-async def reset_link(actor: AuthUser, user_id: UUID) -> str:
+async def reset_link(actor: AuthUser, user_id: UUID) -> dict[str, Any]:
     async with platform_session(user_id=actor.id) as s:
         user = await _user(s, user_id)
         _check_target(actor, user)
         if user.status != "active":
             raise DomainError("platform.user_disabled", status_code=409)
-        token = await issue_account_token(s, user.id, "reset", actor.id)
+        issued = await issue_account_token(s, user.id, "reset", actor.id)
         s.add(service.platform_audit_entry(
             action="user.reset_link_created", entity="user", entity_id=str(user.id), actor_user_id=actor.id,
             data={"email": user.email},
         ))
-    return service.account_link(token)
+    return {"link": service.account_link(issued.token), "expires_at": issued.expires_at.isoformat()}
 
 
 async def _lock_active_superadmins(s) -> list[UUID]:
@@ -434,12 +436,16 @@ async def create_platform_user(actor: AuthUser, email: str, name: str, platform_
         s.add(user)
         await s.flush()
         await s.refresh(user)
-        link = service.account_link(await issue_account_token(s, user.id, "activate", actor.id))
+        issued = await issue_account_token(s, user.id, "activate", actor.id)
         s.add(service.platform_audit_entry(
             action="platform_user.created", entity="user", entity_id=str(user.id), actor_user_id=actor.id,
             data={"email": email, "platform_role": platform_role},
         ))
-        return {"user": user_payload(user), "activation_link": link}
+        return {
+            "user": user_payload(user),
+            "activation_link": service.account_link(issued.token),
+            "activation_expires_at": issued.expires_at.isoformat(),
+        }
 
 
 # =================================================================== auditoría
@@ -463,3 +469,26 @@ async def list_platform_audit(limit: int, offset: int) -> dict[str, Any]:
 async def get_user(user_id: UUID) -> dict[str, Any]:
     async with platform_session() as s:
         return user_payload(await _user(s, user_id))
+
+
+async def get_user_detail(user_id: UUID) -> dict[str, Any]:
+    """Ficha de usuario: datos y accesos (membresías en negocios no borrados, activas o no)."""
+    async with platform_session() as s:
+        user = await _user(s, user_id)
+        # Sin tenant en el contexto, RLS deja ver las membresías del app.user_id.
+        await set_context(s, user_id=user.id)
+        rows = (await s.execute(
+            select(Membership, Tenant).join(Tenant, Tenant.id == Membership.tenant_id)
+            .where(Membership.user_id == user.id, Tenant.deleted_at.is_(None))
+            .order_by(Tenant.name, Tenant.slug)
+        )).all()
+    return {
+        "user": user_payload(user),
+        "memberships": [
+            {
+                "membership_id": str(m.id), "tenant_id": str(t.id), "slug": t.slug, "name": t.name,
+                "tenant_status": t.status, "role": m.role, "status": m.status,
+            }
+            for m, t in rows
+        ],
+    }

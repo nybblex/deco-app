@@ -1,35 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { login, openNav } from "./helpers";
 
 import { en, es, state } from "./state";
-
-async function login(page: Page, email: string, password: string) {
-  await page.goto("login");
-  await page.getByLabel(es["login.email"]).fill(email);
-  await page.getByLabel(es["login.password"]).fill(password);
-  await page.getByRole("button", { name: es["login.submit"] }).click();
-}
-
-/** En el celular la navegación está en el menú desplegable. */
-async function openNav(page: Page) {
-  const menu = page.getByRole("button", { name: es["nav.open_menu"] });
-  if (await menu.isVisible()) await menu.click();
-}
-
-/** El test cambia el idioma del usuario: lo vuelve a español antes (cada proyecto lo corre). */
-async function resetLocale(page: Page, email: string, password: string) {
-  // Mismo origen que la console de `vite preview` (pasa el chequeo de Origin del backend).
-  const headers = { Origin: "http://localhost:4173" };
-  const r = await page.request.post("/api/auth/login", { data: { email, password }, headers });
-  expect(r.ok()).toBeTruthy();
-  expect((await page.request.patch("/api/auth/me", { data: { locale: "es" }, headers })).ok()).toBeTruthy();
-  await page.request.post("/api/auth/logout", { headers });
-  await page.context().clearCookies();
-}
 
 test("superadmin: selector → negocio → idioma inglés → logout", async ({ page }) => {
   const s = state();
   const [alfa] = s.tenants;
-  await resetLocale(page, s.superadmin.email, s.password);
   await login(page, s.superadmin.email, s.password);
 
   // Rol de plataforma: selector a pantalla completa (aunque haya negocios de otras corridas).
@@ -63,13 +40,17 @@ test("superadmin: selector → negocio → idioma inglés → logout", async ({ 
   await expect(page).toHaveURL(new RegExp(`/console/login\\?redirect=%2F${alfa!.slug}$`));
 });
 
-test("owner con un solo negocio: entra directo y no ve Admin", async ({ page }) => {
+test("owner con un solo negocio: entra directo, ve su nombre sin selector y no ve Admin", async ({
+  page,
+}) => {
   const s = state();
   const [alfa] = s.tenants;
   await login(page, s.owner.email, s.password);
   await expect(page).toHaveURL(new RegExp(`/console/${alfa!.slug}$`));
   await expect(page.getByRole("heading", { name: alfa!.name })).toBeVisible();
-  await expect(page.getByText(es["tenant_home.role"].replace("{{role}}", es["roles.owner"]))).toBeVisible();
+  await expect(page.getByTestId("tenant-name")).toHaveText(alfa!.name);
+  await expect(page.getByRole("combobox", { name: es["switcher.label"] })).toHaveCount(0);
+  await expect(page.getByText(es["tenant_home.role"]!.replace("{{role}}", es["roles.owner"]!))).toBeVisible();
   await openNav(page);
   await expect(page.getByRole("link", { name: es["nav.home"] }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: es["nav.admin"] })).toHaveCount(0);

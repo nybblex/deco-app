@@ -13,6 +13,7 @@
   "platform.already_member": "«{email}» ya es miembro de este negocio.",
   "platform.cannot_target_self": "No puedes hacer esto sobre tu propio usuario. Para cambiar tu contraseña, usa la opción de cambiar contraseña.",
   "platform.confirm_mismatch": "El identificador que escribiste no coincide con el del negocio.",
+  "platform.country_invalid": "El país «{country}» no es válido.",
   "platform.email_invalid": "El correo «{email}» no es válido.",
   "platform.email_taken": "Ya existe un usuario con el correo «{email}».",
   "platform.invitation_not_found": "No encontramos esa invitación, o ya fue aceptada o revocada.",

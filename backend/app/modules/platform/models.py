@@ -56,6 +56,7 @@ class Tenant(Base):
     timezone: Mapped[str] = mapped_column(Text, server_default="America/El_Salvador")
     default_locale: Mapped[str] = mapped_column(Text, server_default="es")
     currency: Mapped[str] = mapped_column(Text, server_default="USD")
+    country: Mapped[str] = mapped_column(Text, server_default="SV")  # ISO 3166-1 alpha-2 (0004)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

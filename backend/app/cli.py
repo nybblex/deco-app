@@ -6,6 +6,7 @@ On a droplet (from /srv/deco):
 Commands:
     create-platform-user --email E --name N --role admin|superadmin   (asks for the password)
     create-tenant --slug S --name N --owner-email E --owner-name N [--timezone TZ] [--locale es|en]
+                  [--country SV]
     reset-link --email E        password reset link (24 h, single use): last-resort recovery
 """
 
@@ -43,6 +44,7 @@ async def _create_tenant(args: argparse.Namespace) -> None:
         owner_name=args.owner_name,
         created_by=None,
         locale=args.locale,
+        country=args.country,
     )
     base = get_settings().public_base_url.rstrip("/")
     print(f"Created tenant {service.validate_slug(args.slug)} (id {created.tenant_id})")
@@ -73,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--owner-name", required=True)
     p.add_argument("--timezone", default=service.DEFAULT_TIMEZONE)
     p.add_argument("--locale", default=service.DEFAULT_LOCALE, choices=("es", "en"))
+    p.add_argument("--country", default=service.DEFAULT_COUNTRY, help="ISO 3166-1 alpha-2 (default SV)")
     p.set_defaults(func=_create_tenant)
 
     p = sub.add_parser("reset-link", help="print a single-use password reset link for a user")

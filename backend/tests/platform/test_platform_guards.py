@@ -100,7 +100,7 @@ async def test_get_tenant(app_db, make_client, mundo):
         assert r.status_code == 200, (role, r.text)
         assert r.json() == {
             "id": str(mundo["a"]), "slug": "tenant-a", "name": "Alfa", "timezone": "America/El_Salvador",
-            "default_locale": "es", "currency": "USD", "role": role, "via_platform_role": via,
+            "default_locale": "es", "currency": "USD", "country": "SV", "role": role, "via_platform_role": via,
         }
 
 
