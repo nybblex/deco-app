@@ -1,8 +1,11 @@
 /**
- * e2e contra el stack local: compose.dev.yml (postgres + migrate + api) + el build de la console
- * servido con `vite preview` (/console, con proxy de /api a la api). Ver web/README.md.
+ * e2e contra el stack local: compose.dev.yml (postgres + migrate + api + S3 local + Hatchet +
+ * worker, para las fotos del catálogo) + el build de la console servido con `vite preview`
+ * (/console, con proxy de /api a la api). Ver web/README.md.
  *
- *   docker compose -f ../compose.dev.yml up -d --build --wait api
+ *   ../scripts/dev-hatchet-token.sh
+ *   docker compose -f ../compose.dev.yml --profile hatchet --profile worker up -d --build --wait api worker s3
+ *   docker compose -f ../compose.dev.yml run --rm s3-init
  *   pnpm e2e
  */
 import { defineConfig, devices } from "@playwright/test";

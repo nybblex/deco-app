@@ -13,6 +13,7 @@ export interface E2EState {
   superadmin: Person;
   admin: Person;
   owner: Person;
+  seller: Person;
   deltaOwner: Person;
   tenants: { slug: string; name: string }[];
   delta: { slug: string; name: string };

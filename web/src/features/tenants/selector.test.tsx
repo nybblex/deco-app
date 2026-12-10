@@ -39,13 +39,13 @@ describe("selector de negocio", () => {
   it("combobox de la barra: cambia de negocio conservando la sección", async () => {
     addUser("ana@x.test", { tenants: { alfa: "owner", beta: "seller" } });
     signIn("ana@x.test");
-    const { user, location } = renderApp("/alfa/catalog");
+    const { user, location } = renderApp("/alfa/quotes");
     await user.click(await screen.findByRole("combobox", { name: tr("switcher.label") }));
     await user.type(await screen.findByPlaceholderText(tr("switcher.search")), "beta");
     const options = await screen.findAllByRole("option");
     expect(options).toHaveLength(1);
     await user.click(options[0]!);
-    await waitFor(() => expect(location()).toBe("/beta/catalog"));
+    await waitFor(() => expect(location()).toBe("/beta/quotes"));
     expect(await screen.findByRole("combobox", { name: tr("switcher.label") })).toHaveTextContent(
       "Beta Decoraciones",
     );

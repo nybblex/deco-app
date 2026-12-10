@@ -6,7 +6,7 @@ import { canManage, isOwnerLevel } from "@/lib/permissions";
  */
 export const SECTIONS = [
   { id: "home", path: "", enabled: true, visible: () => true },
-  { id: "catalog", path: "catalog", enabled: false, visible: () => true },
+  { id: "catalog", path: "catalog", enabled: true, visible: () => true },
   { id: "quotes", path: "quotes", enabled: false, visible: () => true },
   { id: "bookings", path: "bookings", enabled: false, visible: () => true },
   { id: "team", path: "team", enabled: true, visible: (role?: string) => canManage(role) },

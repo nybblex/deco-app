@@ -4,6 +4,7 @@ import { cleanup } from "@testing-library/react";
 
 import { initI18n, setLocale } from "@/i18n";
 
+import { resetCatalog } from "./catalog";
 import { resetDb, server } from "./server";
 
 // jsdom no trae lo que usan Radix y cmdk.
@@ -32,6 +33,7 @@ initI18n("es");
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 beforeEach(() => {
   resetDb();
+  resetCatalog();
   setLocale("es");
 });
 afterEach(() => {
