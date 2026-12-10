@@ -15,6 +15,15 @@ x-backend: &backend
   image: ${BACKEND_IMAGE:-ghcr.io/nybblex/deco-backend:sin-release}
   restart: unless-stopped
 
+# Fotos del catálogo (bucket del ambiente; las escribe infra/scripts/write-media-env.sh en el .env).
+# Opcionales: sin ellas la api responde 503 al subir fotos y el resto anda igual.
+x-media-env: &media-env
+  MEDIA_S3_ENDPOINT: ${MEDIA_S3_ENDPOINT:-}
+  MEDIA_S3_REGION: ${MEDIA_S3_REGION:-nyc3}
+  MEDIA_S3_BUCKET: ${MEDIA_S3_BUCKET:-}
+  MEDIA_S3_ACCESS_KEY_ID: ${MEDIA_S3_ACCESS_KEY_ID:-}
+  MEDIA_S3_SECRET_ACCESS_KEY: ${MEDIA_S3_SECRET_ACCESS_KEY:-}
+
 services:
   proxy:
     build:
@@ -44,6 +53,7 @@ services:
       # Links que ve el usuario (invitaciones). También lo usa la CLI (`run --rm api python -m app.cli`).
       # Sale de APP_DOMAIN: no es otra variable del .env.
       PUBLIC_BASE_URL: https://${APP_DOMAIN}
+      <<: *media-env
     # Sin puertos publicados: entra solo por el proxy.
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
@@ -66,10 +76,12 @@ services:
       DATABASE_URL: postgresql+psycopg://app_rw:${APP_RW_PASSWORD:?falta APP_RW_PASSWORD}@postgres:5432/app
       HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
       WORKER_SLOTS: "5"
+      <<: *media-env
     depends_on:
       postgres:
         condition: service_healthy
-    mem_limit: 384m
+    # Procesa fotos (hasta 2 a la vez, cada una de hasta 50 MP decodificada en memoria).
+    mem_limit: 640m
 
   # Console (SPA estática en /console). Caddy le manda /console* del dominio base.
   web:

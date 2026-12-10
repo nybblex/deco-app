@@ -3,11 +3,17 @@
 #
 # ⚠️  Las contraseñas de este archivo son SOLO de desarrollo. Nunca se usan fuera de tu máquina.
 #
-#   docker compose -f compose.dev.yml up --build -d          # postgres + migrate + api
-#   docker compose -f compose.dev.yml --profile worker up -d  # + worker (necesita HATCHET_CLIENT_TOKEN)
-#   docker compose -f compose.dev.yml down                    # agregar -v para borrar la base
+#   docker compose -f compose.dev.yml up --build -d          # postgres + migrate + api + S3 local
+#   docker compose -f compose.dev.yml --profile hatchet up -d # + Hatchet Lite (dashboard :8888)
+#   ./scripts/dev-hatchet-token.sh                            # token de Hatchet → .env (gitignoreado)
+#   docker compose -f compose.dev.yml --profile hatchet --profile worker up -d --build   # + worker
+#   docker compose -f compose.dev.yml --profile hatchet down  # agregar -v para borrar las bases
 #
-# Puertos en el host (solo 127.0.0.1): DECO_PG_PORT (5432) y DECO_API_PORT (8000).
+# Puertos en el host (solo 127.0.0.1): DECO_PG_PORT (5432), DECO_API_PORT (8000), DECO_S3_PORT (9000),
+# DECO_HATCHET_PORT (8888, dashboard) y DECO_HATCHET_GRPC_PORT (7077).
+#
+# S3 local: moto (MinIO archivó el repo y dejó de publicar la imagen). Guarda en memoria: el bucket
+# lo crea `s3-init` en cada `up` y las fotos se pierden al reiniciar `s3`.
 
 name: deco-dev
 
@@ -21,6 +27,18 @@ x-backend: &backend
     APP_ENV: dev
     DATABASE_URL: postgresql+psycopg://app_rw:rw-dev@postgres:5432/app
     HATCHET_CLIENT_TOKEN: ${HATCHET_CLIENT_TOKEN:-}
+    # Hatchet Lite del profile `hatchet` (el token trae otra dirección: se pisa acá).
+    HATCHET_CLIENT_HOST_PORT: hatchet-lite:7077
+    HATCHET_CLIENT_SERVER_URL: http://hatchet-lite:8888
+    HATCHET_CLIENT_TLS_STRATEGY: none
+    # S3 local (moto). La api y el worker llegan por la red de compose; las URLs firmadas que
+    # usa el navegador (o curl) apuntan al puerto publicado en el host.
+    MEDIA_S3_ENDPOINT: http://s3:5000
+    MEDIA_S3_PUBLIC_ENDPOINT: http://localhost:${DECO_S3_PORT:-9000}
+    MEDIA_S3_REGION: nyc3
+    MEDIA_S3_BUCKET: deco-media-dev
+    MEDIA_S3_ACCESS_KEY_ID: dev
+    MEDIA_S3_SECRET_ACCESS_KEY: dev-secret
     PUBLIC_BASE_URL: http://localhost:8000
     # Solo desarrollo: la console de Vite (`pnpm dev`, :5173) y `pnpm preview` (:4173, lo usa el e2e)
     # pasan el chequeo de Origin. En los droplets no se define.
@@ -94,5 +112,82 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # ------------------------------------------------------------------ S3 local
+  s3:
+    image: motoserver/moto:5.2.7
+    ports:
+      - "127.0.0.1:${DECO_S3_PORT:-9000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/', timeout=3)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Bucket + CORS (como los de Spaces). Idempotente; corre y termina.
+  s3-init:
+    image: amazon/aws-cli:2.22.35
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        aws --endpoint-url http://s3:5000 s3api head-bucket --bucket deco-media-dev 2>/dev/null ||
+        aws --endpoint-url http://s3:5000 s3api create-bucket --bucket deco-media-dev
+        --create-bucket-configuration LocationConstraint=nyc3 &&
+        aws --endpoint-url http://s3:5000 s3api put-bucket-cors --bucket deco-media-dev --cors-configuration
+        '{"CORSRules":[{"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["Content-Type"],"ExposeHeaders":["ETag"],"MaxAgeSeconds":3600,"AllowedOrigins":["http://localhost:5173","http://localhost:4173","http://localhost:8000"]}]}'
+        && echo "bucket deco-media-dev listo"
+    environment:
+      AWS_ACCESS_KEY_ID: dev
+      AWS_SECRET_ACCESS_KEY: dev-secret
+      AWS_DEFAULT_REGION: nyc3
+    restart: "no"
+    depends_on:
+      s3:
+        condition: service_healthy
+
+  # ------------------------------------------- Hatchet Lite (profile `hatchet`)
+  # Misma versión que la plataforma (HATCHET_VERSION en platform.env). Dashboard en
+  # http://localhost:8888 (admin@example.com / Admin123!!). Token: ./scripts/dev-hatchet-token.sh
+  hatchet-postgres:
+    image: postgres:16.16-alpine
+    profiles: ["hatchet"]
+    environment:
+      POSTGRES_USER: hatchet
+      POSTGRES_PASSWORD: hatchet-dev
+      POSTGRES_DB: hatchet
+    volumes:
+      - hatchet_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hatchet -d hatchet"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hatchet-lite:
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.105.16
+    profiles: ["hatchet"]
+    ports:
+      - "127.0.0.1:${DECO_HATCHET_PORT:-8888}:8888"
+      - "127.0.0.1:${DECO_HATCHET_GRPC_PORT:-7077}:7077"
+    environment:
+      DATABASE_URL: postgresql://hatchet:hatchet-dev@hatchet-postgres:5432/hatchet?sslmode=disable
+      SERVER_MSGQUEUE_KIND: postgres
+      SERVER_URL: http://localhost:${DECO_HATCHET_PORT:-8888}
+      SERVER_AUTH_COOKIE_DOMAIN: localhost
+      SERVER_AUTH_COOKIE_INSECURE: "t"
+      SERVER_AUTH_SET_EMAIL_VERIFIED: "t"
+      SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_INSECURE: "t"
+      # La que queda en el token. Los contenedores la pisan con HATCHET_CLIENT_HOST_PORT;
+      # un worker en el host (uv run) usa esta.
+      SERVER_GRPC_BROADCAST_ADDRESS: localhost:${DECO_HATCHET_GRPC_PORT:-7077}
+    volumes:
+      - hatchet_config:/config
+    depends_on:
+      hatchet-postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  hatchet_pgdata:
+  hatchet_config:

@@ -28,8 +28,9 @@ output "spaces_endpoint" {
 
 output "buckets" {
   value = {
-    backups    = digitalocean_spaces_bucket.backups.name
-    deco_media = digitalocean_spaces_bucket.deco_media.name
+    backups         = digitalocean_spaces_bucket.backups.name
+    deco_media      = digitalocean_spaces_bucket.deco_media.name
+    deco_media_test = digitalocean_spaces_bucket.deco_media_test.name
   }
 }
 

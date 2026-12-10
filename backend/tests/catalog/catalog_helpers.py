@@ -50,6 +50,9 @@ class Cat:
     async def patch(self, path: str, json: Any, expect: int = 200, **kw) -> Any:
         return (await self.req("PATCH", path, expect, json=json, **kw)).json()
 
+    async def put(self, path: str, json: Any, expect: int = 200, **kw) -> Any:
+        return (await self.req("PUT", path, expect, json=json, **kw)).json()
+
     async def delete(self, path: str, expect: int = 204, **kw) -> Any:
         r = await self.req("DELETE", path, expect, **kw)
         return r.json() if r.content else None

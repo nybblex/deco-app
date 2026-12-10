@@ -854,6 +854,176 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/tenants/{slug}/catalog/items/{owner_id}/images": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Item Images
+     * @description Todas, en cualquier estado (`pending`, `processing`, `ready`, `failed`), en orden.
+     */
+    get: operations["list_item_images_api_tenants__slug__catalog_items__owner_id__images_get"];
+    put?: never;
+    /**
+     * Create Item Image Upload
+     * @description Pide una URL firmada (PUT, 15 min). jpeg, png, webp o heic/heif; hasta 15 MB y 20 fotos.
+     */
+    post: operations["create_item_image_upload_api_tenants__slug__catalog_items__owner_id__images_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{owner_id}/images/order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Reorder Item Images
+     * @description `image_ids`: todas las fotos, en el orden nuevo (409 si falta o sobra alguna).
+     */
+    put: operations["reorder_item_images_api_tenants__slug__catalog_items__owner_id__images_order_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{owner_id}/images/{image_id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Complete Item Image Upload
+     * @description Confirma la subida y encola el procesamiento. Idempotente.
+     */
+    post: operations["complete_item_image_upload_api_tenants__slug__catalog_items__owner_id__images__image_id__complete_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/items/{owner_id}/images/{image_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Item Image */
+    delete: operations["delete_item_image_api_tenants__slug__catalog_items__owner_id__images__image_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Item Image
+     * @description `alt_text` y/o `position` (desde 0; las demás se corren).
+     */
+    patch: operations["update_item_image_api_tenants__slug__catalog_items__owner_id__images__image_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{owner_id}/images": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Pack Images
+     * @description Todas, en cualquier estado (`pending`, `processing`, `ready`, `failed`), en orden.
+     */
+    get: operations["list_pack_images_api_tenants__slug__catalog_packs__owner_id__images_get"];
+    put?: never;
+    /**
+     * Create Pack Image Upload
+     * @description Pide una URL firmada (PUT, 15 min). jpeg, png, webp o heic/heif; hasta 15 MB y 20 fotos.
+     */
+    post: operations["create_pack_image_upload_api_tenants__slug__catalog_packs__owner_id__images_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{owner_id}/images/order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Reorder Pack Images
+     * @description `image_ids`: todas las fotos, en el orden nuevo (409 si falta o sobra alguna).
+     */
+    put: operations["reorder_pack_images_api_tenants__slug__catalog_packs__owner_id__images_order_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{owner_id}/images/{image_id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Complete Pack Image Upload
+     * @description Confirma la subida y encola el procesamiento. Idempotente.
+     */
+    post: operations["complete_pack_image_upload_api_tenants__slug__catalog_packs__owner_id__images__image_id__complete_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/catalog/packs/{owner_id}/images/{image_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Pack Image */
+    delete: operations["delete_pack_image_api_tenants__slug__catalog_packs__owner_id__images__image_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Pack Image
+     * @description `alt_text` y/o `position` (desde 0; las demás se corren).
+     */
+    patch: operations["update_pack_image_api_tenants__slug__catalog_packs__owner_id__images__image_id__patch"];
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1259,10 +1429,133 @@ export interface components {
       /** Name */
       name: string;
     };
+    /**
+     * CoverOut
+     * @description Portada (variante `thumb`) para listados.
+     */
+    CoverOut: {
+      /**
+       * Image Id
+       * Format: uuid
+       */
+      image_id: string;
+      /** Alt Text */
+      alt_text: string | null;
+      /** Url */
+      url: string;
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+      /**
+       * Urls Expire At
+       * Format: date-time
+       */
+      urls_expire_at: string;
+    };
     /** HTTPValidationError */
     HTTPValidationError: {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
+    };
+    /** ImageOrderIn */
+    ImageOrderIn: {
+      /** Image Ids */
+      image_ids: string[];
+    };
+    /** ImageOut */
+    ImageOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "pending" | "processing" | "ready" | "failed";
+      /** Error Code */
+      error_code: string | null;
+      /** Position */
+      position: number;
+      /** Is Cover */
+      is_cover: boolean;
+      /** Alt Text */
+      alt_text: string | null;
+      /** Original Filename */
+      original_filename: string | null;
+      /** Content Type */
+      content_type: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Width */
+      width: number | null;
+      /** Height */
+      height: number | null;
+      variants: components["schemas"]["ImageVariants"] | null;
+      /** Urls Expire At */
+      urls_expire_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** ImagePatchIn */
+    ImagePatchIn: {
+      /** Alt Text */
+      alt_text?: string | null;
+      /** Position */
+      position?: number | null;
+    };
+    /** ImageUploadIn */
+    ImageUploadIn: {
+      /** Filename */
+      filename?: string | null;
+      /**
+       * Content Type
+       * @example image/jpeg
+       */
+      content_type: string;
+      /**
+       * Size Bytes
+       * @description Tamaño exacto del archivo, en bytes
+       */
+      size_bytes: number;
+    };
+    /**
+     * ImageUploadOut
+     * @description Subir con `PUT upload_url`, el archivo como cuerpo y estos `headers` tal cual.
+     */
+    ImageUploadOut: {
+      /**
+       * Image Id
+       * Format: uuid
+       */
+      image_id: string;
+      /** Upload Url */
+      upload_url: string;
+      /** Headers */
+      headers: {
+        [key: string]: string;
+      };
+      /**
+       * Expires At
+       * Format: date-time
+       */
+      expires_at: string;
+    };
+    /** ImageVariants */
+    ImageVariants: {
+      thumb: components["schemas"]["VariantOut"];
+      medium: components["schemas"]["VariantOut"];
+      large: components["schemas"]["VariantOut"];
     };
     /** InvitationLinkOut */
     InvitationLinkOut: {
@@ -1340,6 +1633,7 @@ export interface components {
        */
       status: "active" | "archived";
       tags: components["schemas"]["TagGroups"];
+      cover: components["schemas"]["CoverOut"] | null;
       /**
        * Created At
        * Format: date-time
@@ -1355,6 +1649,8 @@ export interface components {
       relations: components["schemas"]["ItemRelations"];
       /** Packs */
       packs: components["schemas"]["ItemPackRef"][];
+      /** Images */
+      images: components["schemas"]["ImageOut"][];
       /** Warnings */
       warnings: components["schemas"]["WarningOut"][];
     };
@@ -1447,6 +1743,7 @@ export interface components {
        */
       status: "active" | "archived";
       tags: components["schemas"]["TagGroups"];
+      cover: components["schemas"]["CoverOut"] | null;
       /**
        * Created At
        * Format: date-time
@@ -1654,6 +1951,49 @@ export interface components {
        */
       expires_at: string;
     };
+    /** PackDetail */
+    PackDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string | null;
+      /** Price */
+      price: string;
+      /** Currency */
+      currency: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+      /** Items */
+      items: components["schemas"]["PackLineOut"][];
+      /** Item Count */
+      item_count: number;
+      /** Items Rental Total */
+      items_rental_total: string;
+      tags: components["schemas"]["TagGroups"];
+      cover: components["schemas"]["CoverOut"] | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Images */
+      images: components["schemas"]["ImageOut"][];
+    };
     /** PackIn */
     PackIn: {
       /** Code */
@@ -1735,6 +2075,7 @@ export interface components {
       /** Items Rental Total */
       items_rental_total: string;
       tags: components["schemas"]["TagGroups"];
+      cover: components["schemas"]["CoverOut"] | null;
       /**
        * Created At
        * Format: date-time
@@ -2184,6 +2525,17 @@ export interface components {
       input?: unknown;
       /** Context */
       ctx?: Record<string, never>;
+    };
+    /** VariantOut */
+    VariantOut: {
+      /** Url */
+      url: string;
+      /** Width */
+      width: number;
+      /** Height */
+      height: number;
+      /** Bytes */
+      bytes: number;
     };
     /**
      * WarningOut
@@ -4095,7 +4447,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PackOut"];
+          "application/json": components["schemas"]["PackDetail"];
         };
       };
       /** @description Validation Error */
@@ -4127,7 +4479,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PackOut"];
+          "application/json": components["schemas"]["PackDetail"];
         };
       };
       /** @description Validation Error */
@@ -4163,7 +4515,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PackOut"];
+          "application/json": components["schemas"]["PackDetail"];
         };
       };
       /** @description Validation Error */
@@ -4195,7 +4547,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PackOut"];
+          "application/json": components["schemas"]["PackDetail"];
         };
       };
       /** @description Validation Error */
@@ -4227,7 +4579,417 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PackOut"];
+          "application/json": components["schemas"]["PackDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_item_images_api_tenants__slug__catalog_items__owner_id__images_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_item_image_upload_api_tenants__slug__catalog_items__owner_id__images_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImageUploadIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageUploadOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reorder_item_images_api_tenants__slug__catalog_items__owner_id__images_order_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImageOrderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  complete_item_image_upload_api_tenants__slug__catalog_items__owner_id__images__image_id__complete_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_item_image_api_tenants__slug__catalog_items__owner_id__images__image_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_item_image_api_tenants__slug__catalog_items__owner_id__images__image_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImagePatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_pack_images_api_tenants__slug__catalog_packs__owner_id__images_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_pack_image_upload_api_tenants__slug__catalog_packs__owner_id__images_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImageUploadIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageUploadOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reorder_pack_images_api_tenants__slug__catalog_packs__owner_id__images_order_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImageOrderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  complete_pack_image_upload_api_tenants__slug__catalog_packs__owner_id__images__image_id__complete_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_pack_image_api_tenants__slug__catalog_packs__owner_id__images__image_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_pack_image_api_tenants__slug__catalog_packs__owner_id__images__image_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        owner_id: string;
+        image_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImagePatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImageOut"];
         };
       };
       /** @description Validation Error */

@@ -67,9 +67,3 @@ variable "platform_domain" {
   description = "Zona DNS de plataforma (ej. ops.autoflex.app): hatchet., status., grpc."
   type        = string
 }
-
-variable "media_cors_origins" {
-  description = "Orígenes que pueden subir/leer media directo al bucket (URLs firmadas desde el navegador)"
-  type        = list(string)
-  default     = []
-}
