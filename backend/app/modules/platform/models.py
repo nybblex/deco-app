@@ -1,4 +1,4 @@
-"""Modelos SQLAlchemy del módulo platform (schema `platform`, migración 0002).
+"""Modelos SQLAlchemy del módulo platform (schema `platform`, migraciones 0002 y 0003).
 
 La migración es la fuente de verdad (CHECKs, policies, triggers); acá solo el mapeo.
 `updated_at` lo pone un trigger: `server_onupdate=FetchedValue()` hace que el ORM lo relea.
@@ -125,6 +125,35 @@ class AuditLog(Base):
     tenant_id: Mapped[UUID] = _tenant_fk()
     actor_user_id: Mapped[UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.users.id"))
     actor_platform_role: Mapped[str | None] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    entity: Mapped[str] = mapped_column(Text)
+    entity_id: Mapped[str | None] = mapped_column(Text)
+    data: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = _created()
+
+
+class UserToken(Base):
+    """Link de un solo uso para activar la cuenta o resetear la contraseña (migración 0003)."""
+
+    __tablename__ = "user_tokens"
+
+    id: Mapped[UUID] = _pk()
+    user_id: Mapped[UUID] = mapped_column(ForeignKey(f"{SCHEMA}.users.id", ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created()
+
+
+class PlatformAuditLog(Base):
+    """Auditoría de acciones que no son de un tenant (migración 0003). Solo la lee superadmin."""
+
+    __tablename__ = "platform_audit_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    actor_user_id: Mapped[UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.users.id"))
     action: Mapped[str] = mapped_column(Text)
     entity: Mapped[str] = mapped_column(Text)
     entity_id: Mapped[str | None] = mapped_column(Text)

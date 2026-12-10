@@ -11,14 +11,22 @@ from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.config import get_settings
 from app.core.db import platform_session, set_context
 from app.core.errors import DomainError
 from app.core.i18n import SUPPORTED_LOCALES
 from app.core.security import hash_password, new_token, token_hash
-from app.modules.platform.models import AuditLog, Invitation, Membership, Tenant, User
+from app.modules.platform.models import (
+    AuditLog,
+    Invitation,
+    Membership,
+    PlatformAuditLog,
+    Tenant,
+    User,
+)
 
 # Las mismas listas que los CHECK de la migración 0002 (un test verifica que coincidan).
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$")
@@ -202,6 +210,10 @@ async def create_tenant(
                 entity_id=str(tenant.id),
                 data={"slug": slug, "name": name, "owner_email": owner_email, "owner_user_id": str(owner.id)},
             ))
+            s.add(platform_audit_entry(
+                action="tenant.created", entity="tenant", entity_id=str(tenant.id), actor_user_id=created_by,
+                data={"slug": slug, "name": name, "owner_email": owner_email},
+            ))
             result = CreatedTenant(tenant.id, owner.id, invitation.id, token)
     except IntegrityError as exc:
         if "tenants_slug_key" in str(exc.orig):  # carrera con otro alta del mismo slug
@@ -322,16 +334,82 @@ async def get_tenant_by_slug(slug: str) -> TenantInfo | None:
         return TenantInfo.of(t) if t else None
 
 
-async def list_tenants(q: str | None = None, limit: int = 50, offset: int = 0) -> tuple[list[TenantInfo], int]:
-    """Todos los tenants no borrados (activos y suspendidos), por nombre. `q` busca en nombre y
-    slug (contiene, sin distinguir mayúsculas). Devuelve (página, total)."""
-    where = [Tenant.deleted_at.is_(None)]
-    if q and q.strip():
-        pattern = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        where.append(Tenant.name.ilike(pattern, escape="\\") | Tenant.slug.ilike(pattern, escape="\\"))
-    async with platform_session() as s:
-        total = await s.scalar(select(func.count()).select_from(Tenant).where(*where))
-        rows = (await s.scalars(
-            select(Tenant).where(*where).order_by(Tenant.name, Tenant.slug).limit(limit).offset(offset)
-        )).all()
-        return [TenantInfo.of(t) for t in rows], int(total or 0)
+def like_pattern(q: str) -> str:
+    """Patrón ILIKE "contiene" con `%`, `_` y `\\` escapados (usar con escape="\\")."""
+    return "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+# ------------------------------------------------------- auditoría de plataforma y links
+
+
+def platform_audit_entry(
+    *,
+    action: str,
+    entity: str,
+    entity_id: str | None = None,
+    data: dict | None = None,
+    actor_user_id: UUID | None = None,
+) -> PlatformAuditLog:
+    """Fila de platform_audit_log (acciones que no son de un tenant)."""
+    return PlatformAuditLog(
+        actor_user_id=actor_user_id, action=action, entity=entity, entity_id=entity_id, data=data or {},
+    )
+
+
+def _base_url() -> str:
+    return get_settings().public_base_url.rstrip("/")
+
+
+def invite_link(token: str) -> str:
+    return f"{_base_url()}/console/invite/{token}"
+
+
+def account_link(token: str) -> str:
+    return f"{_base_url()}/console/account/{token}"
+
+
+async def after_lock(rule: str) -> None:
+    """Punto de enganche para tests de concurrencia: se llama con el bloqueo de una regla
+    ("last_owner", "last_superadmin") ya tomado. En producción no hace nada."""
+    return
+
+
+def _pending_invitation_filter(now: datetime):
+    return (Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None), Invitation.expires_at > now)
+
+
+async def update_tenant(
+    s,
+    tenant_id: UUID,
+    *,
+    actor_user_id: UUID,
+    actor_platform_role: str | None,
+    name: str | None = None,
+    timezone: str | None = None,
+    default_locale: str | None = None,
+) -> Tenant:
+    """Edita nombre, zona horaria e idioma (con las validaciones de siempre) y audita
+    `tenant.updated` en el tenant. `s` tiene que tener app.tenant_id = tenant_id."""
+    changes: dict[str, str] = {}
+    if name is not None:
+        changes["name"] = validate_name(name)
+    if timezone is not None:
+        changes["timezone"] = validate_timezone(timezone)
+    if default_locale is not None:
+        changes["default_locale"] = validate_locale(default_locale)
+    tenant = await s.get(Tenant, tenant_id)
+    if tenant is None or tenant.deleted_at is not None:
+        raise DomainError("platform.tenant_not_found", {"slug": str(tenant_id)}, status_code=404)
+    before = {k: getattr(tenant, k) for k in changes}
+    changed = {k: v for k, v in changes.items() if before[k] != v}
+    for k, v in changed.items():
+        setattr(tenant, k, v)
+    if changed:
+        s.add(audit_entry(
+            tenant_id=tenant_id, action="tenant.updated", entity="tenant", entity_id=str(tenant_id),
+            actor_user_id=actor_user_id, actor_platform_role=actor_platform_role,
+            data={"changes": {k: {"from": before[k], "to": v} for k, v in changed.items()}},
+        ))
+    await s.flush()
+    await s.refresh(tenant)
+    return tenant

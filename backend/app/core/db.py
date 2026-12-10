@@ -57,8 +57,10 @@ async def set_context(
 ) -> None:
     """Fija el contexto de RLS de la transacción en curso. None = sin setear (la función da NULL).
 
-    Reemplaza los tres valores: lo que no se pasa queda vacío.
+    Reemplaza los tres valores: lo que no se pasa queda vacío. Antes hace flush: lo pendiente
+    del ORM se escribe con el contexto anterior (con el nuevo, RLS lo rechazaría).
     """
+    await session.flush()
     await session.execute(
         _SET_CONTEXT,
         {

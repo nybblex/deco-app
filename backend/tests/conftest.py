@@ -113,7 +113,9 @@ def alembic_cfg(fresh_db: PG, monkeypatch):
 
 # ------------------------------------------------------------ base migrada para tests de módulos
 
-PLATFORM_TABLES = ("audit_log", "invitations", "memberships", "sessions", "users", "tenants")
+PLATFORM_TABLES = (
+    "platform_audit_log", "user_tokens", "audit_log", "invitations", "memberships", "sessions", "users", "tenants",
+)
 
 
 def clear_app_caches() -> None:

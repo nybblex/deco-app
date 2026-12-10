@@ -163,5 +163,6 @@ def test_tablas_globales_sin_rls_y_app_rw_lee(app_db, datos):
         ).fetchall()
     assert rows == [
         ("audit_log", True, True), ("invitations", True, True), ("memberships", True, True),
-        ("sessions", False, False), ("tenants", False, False), ("users", False, False),
+        ("platform_audit_log", False, False), ("sessions", False, False), ("tenants", False, False),
+        ("user_tokens", False, False), ("users", False, False),
     ]
