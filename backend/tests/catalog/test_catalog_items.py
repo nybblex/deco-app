@@ -144,7 +144,7 @@ async def test_archivar_con_aviso_de_packs(owner, world):  # noqa: F811
     assert w["code"] == "catalog.warning.item_in_active_packs"
     assert w["params"]["names"] == "Pack boda, Pack cumple"
     assert set(w["params"]["pack_ids"]) == {p1["id"], p2["id"]}
-    assert w["message"] == "El item está en packs activos: Pack boda, Pack cumple. Revisa esos packs."
+    assert w["message"] == "El elemento está en packs activos: Pack boda, Pack cumple. Revisa esos packs."
     # Archivar lo ya archivado: mismo aviso, sin otra fila de audit
     again = await owner.post(f"/items/{esfera['id']}/archive", expect=200)
     assert again["warnings"][0]["code"] == "catalog.warning.item_in_active_packs"

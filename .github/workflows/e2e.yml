@@ -1,5 +1,6 @@
 # e2e de la console (Playwright) contra el stack local: compose.dev.yml (postgres + migrate +
-# api) + el build de web servido con `vite preview`. Aparte de ci.yml: no frena los deploys.
+# api + S3 local + Hatchet Lite + worker, para las fotos del catálogo) + el build de web servido
+# con `vite preview`. Aparte de ci.yml: no frena los deploys.
 # Corre en PRs a test/main y a mano (Actions → e2e → Run workflow).
 name: e2e
 
@@ -35,8 +36,14 @@ jobs:
         working-directory: web
         run: pnpm exec playwright install --with-deps chromium
 
+      # Primero Hatchet (el token va al .env de la raíz), después api y worker con ese token.
+      - name: Hatchet Lite + token
+        run: ./scripts/dev-hatchet-token.sh
+
       - name: Stack local (compose.dev.yml)
-        run: docker compose -f compose.dev.yml up -d --build --wait api
+        run: |
+          docker compose -f compose.dev.yml --profile hatchet --profile worker up -d --build --wait api worker s3
+          docker compose -f compose.dev.yml run --rm s3-init
 
       - name: pnpm e2e
         working-directory: web
@@ -46,7 +53,7 @@ jobs:
 
       - name: Logs de la api
         if: failure()
-        run: docker compose -f compose.dev.yml logs --no-color --tail 200 api migrate
+        run: docker compose -f compose.dev.yml --profile hatchet --profile worker logs --no-color --tail 200 api migrate worker hatchet-lite
 
       - uses: actions/upload-artifact@v7
         if: failure()

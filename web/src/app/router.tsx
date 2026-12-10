@@ -13,6 +13,12 @@
  *   /console/$slug                            TenantShell > TenantHomePage
  *   /console/$slug/team                       TenantShell > TeamPage      (MANAGE)
  *   /console/$slug/settings                   TenantShell > SettingsPage  (OWNER_LEVEL)
+ *   /console/$slug/catalog                    CatalogLayout > ItemsPage   (filtros en la URL)
+ *   /console/$slug/catalog/items/new          ItemPage    (MANAGE; si no, vuelve al listado)
+ *   /console/$slug/catalog/items/$itemId      ItemPage    (lectura sin MANAGE)
+ *   /console/$slug/catalog/packs[/new|/$packId] PacksPage, PackPage
+ *   /console/$slug/catalog/categories         CategoriesPage
+ *   /console/$slug/catalog/tags               TagsPage
  *   /console/$slug/$section                   TenantShell > SectionPage   (las que llegan después)
  */
 import type { QueryClient } from "@tanstack/react-query";
@@ -20,12 +26,13 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
 
-import { isPlatformRole, meQuery } from "@/api/queries";
+import { isPlatformRole, meQuery, tenantQuery } from "@/api/queries";
 import { ErrorPage } from "@/components/ErrorPage";
 import { AdminLayout } from "@/features/admin/AdminLayout";
 import { AuditPage } from "@/features/admin/AuditPage";
@@ -34,6 +41,7 @@ import { BusinessesPage } from "@/features/admin/BusinessesPage";
 import { UserDetailPage } from "@/features/admin/UserDetailPage";
 import { UsersPage } from "@/features/admin/UsersPage";
 import { AccountPage } from "@/features/auth/AccountPage";
+import { parseItemSearch, parsePackSearch } from "@/features/catalog/search";
 import { InvitePage } from "@/features/auth/InvitePage";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { appPath, BASEPATH, destinationAfterLogin } from "@/features/session/navigation";
@@ -44,6 +52,7 @@ import { TenantHomePage } from "@/features/tenants/TenantHomePage";
 import { TenantShell } from "@/features/tenants/TenantShell";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { TeamPage } from "@/features/team/TeamPage";
+import { canManage } from "@/lib/permissions";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -197,6 +206,82 @@ export const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+// ---------------------------------------------------------------------- catálogo
+// Pantallas en un chunk aparte (dnd-kit, formularios): se bajan al entrar al catálogo.
+const catalogPage = (name: keyof typeof import("@/features/catalog/pages")) =>
+  lazyRouteComponent(() => import("@/features/catalog/pages"), name);
+
+export const catalogRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "catalog",
+  component: catalogPage("CatalogLayout"),
+});
+
+export const itemsRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "/",
+  validateSearch: parseItemSearch,
+  component: catalogPage("ItemsPage"),
+});
+
+/** Sin MANAGE (seller, logistics), las pantallas de alta vuelven al listado. */
+const requireManage =
+  (to: "/$slug/catalog" | "/$slug/catalog/packs") =>
+  async ({ context, params }: { context: RouterContext; params: { slug: string } }) => {
+    let role: string | undefined;
+    try {
+      role = (await context.queryClient.ensureQueryData(tenantQuery(params.slug))).role;
+    } catch {
+      return; // negocio inexistente o sin acceso: lo resuelve el shell
+    }
+    if (!canManage(role)) throw redirect({ to, params: { slug: params.slug } });
+  };
+
+export const itemNewRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "items/new",
+  beforeLoad: requireManage("/$slug/catalog"),
+  component: catalogPage("ItemPage"),
+});
+
+export const itemRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "items/$itemId",
+  component: catalogPage("ItemPage"),
+});
+
+export const packsRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "packs",
+  validateSearch: parsePackSearch,
+  component: catalogPage("PacksPage"),
+});
+
+export const packNewRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "packs/new",
+  beforeLoad: requireManage("/$slug/catalog/packs"),
+  component: catalogPage("PackPage"),
+});
+
+export const packRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "packs/$packId",
+  component: catalogPage("PackPage"),
+});
+
+export const categoriesRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "categories",
+  component: catalogPage("CategoriesPage"),
+});
+
+export const tagsRoute = createRoute({
+  getParentRoute: () => catalogRoute,
+  path: "tags",
+  component: catalogPage("TagsPage"),
+});
+
 export const sectionRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "$section",
@@ -217,7 +302,22 @@ const routeTree = rootRoute.addChildren([
       userDetailRoute,
       auditRoute,
     ]),
-    tenantRoute.addChildren([tenantHomeRoute, teamRoute, settingsRoute, sectionRoute]),
+    tenantRoute.addChildren([
+      tenantHomeRoute,
+      teamRoute,
+      settingsRoute,
+      catalogRoute.addChildren([
+        itemsRoute,
+        itemNewRoute,
+        itemRoute,
+        packsRoute,
+        packNewRoute,
+        packRoute,
+        categoriesRoute,
+        tagsRoute,
+      ]),
+      sectionRoute,
+    ]),
   ]),
 ]);
 

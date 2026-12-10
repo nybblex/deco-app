@@ -25,7 +25,20 @@ const ICONS: Record<SectionId, LucideIcon> = {
 
 // shrink-0 en el ícono: con rótulos largos ("Configuración" + "Próximamente") el flex lo achicaba a 0.
 // Rutas de las secciones habilitadas (las demás no tienen link).
-const LINKS = { "": "/$slug", team: "/$slug/team", settings: "/$slug/settings" } as const;
+const LINKS = {
+  "": "/$slug",
+  catalog: "/$slug/catalog",
+  team: "/$slug/team",
+  settings: "/$slug/settings",
+} as const;
+
+/** Subsecciones del catálogo (debajo de "Catálogo"). */
+const CATALOG_LINKS = [
+  { id: "items", to: "/$slug/catalog", exact: true },
+  { id: "packs", to: "/$slug/catalog/packs", exact: false },
+  { id: "categories", to: "/$slug/catalog/categories", exact: false },
+  { id: "tags", to: "/$slug/catalog/tags", exact: false },
+] as const;
 
 const itemClass = "flex min-h-11 items-center gap-3 rounded-md px-3 text-sm";
 const iconClass = "size-4 shrink-0";
@@ -61,19 +74,50 @@ export function SideNav({
             </span>
           );
         }
-        return (
+        const link = (
           <Link
             key={s.id}
             to={to}
             params={{ slug }}
             onClick={onNavigate}
-            activeOptions={{ exact: s.path === "" }}
+            activeOptions={{ exact: s.path === "" || s.id === "catalog" }}
             className={cn(itemClass, "text-foreground hover:bg-muted")}
             activeProps={{ className: "bg-accent font-medium text-accent-foreground" }}
           >
             <Icon className={iconClass} aria-hidden />
             <span className="min-w-0 flex-1 truncate">{t(`nav.${s.id}`)}</span>
           </Link>
+        );
+        if (s.id !== "catalog") return link;
+        return (
+          <div key={s.id} className="flex flex-col gap-1">
+            <span className={cn(itemClass, "font-medium text-foreground")}>
+              <Icon className={iconClass} aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{t("nav.catalog")}</span>
+            </span>
+            <ul
+              className="ml-5 flex flex-col gap-1 border-l border-border pl-2"
+              aria-label={t("nav.catalog")}
+            >
+              {CATALOG_LINKS.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    to={c.to}
+                    params={{ slug }}
+                    onClick={onNavigate}
+                    activeOptions={{ exact: c.exact, includeSearch: false }}
+                    className={cn(itemClass, "min-h-10 text-foreground hover:bg-muted")}
+                    activeProps={{
+                      className: "bg-accent font-medium text-accent-foreground",
+                      "aria-current": "page",
+                    }}
+                  >
+                    {t(`nav.catalog_${c.id}`)}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
         );
       })}
       {showAdmin ? (

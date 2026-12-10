@@ -3,6 +3,7 @@ import { RouterProvider, type RouterHistory } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { meQuery } from "@/api/queries";
+import { ToastProvider } from "@/components/Toaster";
 import { setLocale } from "@/i18n";
 import { appPath } from "@/features/session/navigation";
 
@@ -38,8 +39,10 @@ export function App({ history }: { history?: RouterHistory }) {
   const [{ queryClient, router }] = useState(() => createApp(history));
   return (
     <QueryClientProvider client={queryClient}>
-      <LocaleSync />
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <LocaleSync />
+        <RouterProvider router={router} />
+      </ToastProvider>
     </QueryClientProvider>
   );
 }

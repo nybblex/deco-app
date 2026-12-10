@@ -12,7 +12,7 @@ src/
   features/       pantallas: auth (login, invitación, cuenta, contraseña), tenants (selector,
                   shell, inicio), shell (selector de negocio, menú de usuario, navegación),
                   team (equipo), settings (configuración y actividad), admin (negocios, usuarios,
-                  auditoría)
+                  auditoría), catalog (elementos, fotos, packs, categorías y etiquetas)
   components/     componentes compartidos; ui/ = shadcn/ui (Button, Dialog, Command...)
   i18n/ locales/  react-i18next + catálogos es/en (claves planas con namespace)
   theme/          tokens.json (theme "Rosé") → variables CSS; Tailwind las lee en index.css
@@ -86,15 +86,36 @@ Después de cambiar un endpoint del backend: `pnpm api:gen` y commitear `src/api
   `message`.
 - **Links de un solo uso** (invitación, activación, reset): siempre con `OneTimeLinkDialog`. Al
   cerrarlo, el link se descarta.
+- **Montos:** strings decimales de punta a punta (`src/lib/money.ts` y `MoneyInput`), nunca
+  `number`: se parsean con el separador decimal del idioma-país, se suman en centavos con `BigInt`
+  y se formatean con Intl a partir del string.
+
+## Catálogo (`src/features/catalog/`)
+
+Pantallas en `/console/{slug}/catalog` (elementos, packs, categorías y etiquetas), en un chunk
+aparte (`pages.ts`, `lazyRouteComponent`). Diseño en
+[docs/modules/catalog.md](../docs/modules/catalog.md#console-c3).
+
+- `api.ts`: tipos, queries, mutaciones y **query keys** (`catalogKeys`) con `invalidateCatalog`.
+- `search.ts`: filtros, búsqueda, orden y página **en la URL** (`validateSearch` de las rutas).
+- `uploads.ts`: la **máquina de estados de la subida** de fotos (store fuera de React, por
+  console, con las dependencias inyectables) y `UploadsProvider`/`uploadsContext` para usarla.
+- `ImagesSection`, `TagChipsInput`, `CategorySelect`, `ItemPicker`, `BulkBar`: piezas de las
+  pantallas. Formularios con estado local (`itemDraft.ts`), sin librería de formularios.
+- Tests: `test/catalog.ts` es el catálogo falso de msw (`installCatalogApi()`).
 
 ## e2e (Playwright)
 
-Contra el stack local: `compose.dev.yml` (la api) + el build de la console servido con
-`vite preview`. En cada corrida, el setup crea con la CLI un superadmin y dos negocios, y el owner
-del primero acepta su invitación (datos nuevos cada vez: `e2e/.state.json`).
+Contra el stack local: `compose.dev.yml` (api, S3 local, Hatchet Lite y worker: el catálogo sube
+y procesa fotos de verdad) + el build de la console servido con `vite preview`. En cada corrida,
+el setup crea con la CLI un superadmin y los negocios, el owner del primero acepta su invitación,
+se carga el catálogo de ejemplo en ese negocio y el owner invita a un seller (datos nuevos cada
+vez: `e2e/.state.json`).
 
 ```bash
-docker compose -f ../compose.dev.yml up -d --build --wait api
+../scripts/dev-hatchet-token.sh          # Hatchet Lite + token en ../.env
+docker compose -f ../compose.dev.yml --profile hatchet --profile worker up -d --build --wait api worker s3
+docker compose -f ../compose.dev.yml run --rm s3-init
 pnpm exec playwright install chromium   # una vez
 pnpm e2e                                # proyectos "mobile" (Pixel 7) y "desktop"
 ```

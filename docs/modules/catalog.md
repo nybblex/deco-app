@@ -7,7 +7,7 @@ usan después el cotizador y la disponibilidad.
 - **Entrega C1**: modelo de datos (migración 0005), servicio, API, seed de ejemplo y tests.
 - **Entrega C2**: fotos de items y packs (migración 0006): subida firmada directa al bucket,
   procesamiento en Hatchet y lectura con URLs firmadas. Ver "Fotos".
-- **Pendiente:** pantallas en la console (C3).
+- **Entrega C3**: pantallas en la console (`web/src/features/catalog/`). Ver "Console (C3)".
 
 Código:
 - `backend/app/modules/catalog/`:
@@ -326,6 +326,48 @@ En el mismo worker que `deco-ping` (`python -m app.workers.main`), con el contex
 
 `compose.dev.yml` trae S3 local (moto) con el bucket `deco-media-dev` y Hatchet Lite (profile
 `hatchet`). Ver "Stack local" en `backend/README.md`.
+
+## Console (C3)
+
+Pensada para quien carga el catálogo desde el celular: todo anda desde 360 px, con lenguaje del
+rubro ("Elemento", "Precio por evento", "Costo de reposición", "Va bien con", "Requiere", "Se puede
+reemplazar por"). Los mensajes de error del backend en español también dicen "elemento".
+
+| Ruta (`/console/{slug}/catalog...`) | Pantalla |
+|---|---|
+| `/` | Elementos: tarjetas (2 columnas en el celular, 4-5 en desktop) o tabla con columnas ordenables (la vista se recuerda en el navegador). |
+| `/items/new`, `/items/{id}` | Ficha del elemento (la misma para crear y editar). |
+| `/packs`, `/packs/new`, `/packs/{id}` | Packs. |
+| `/categories`, `/tags` | Árbol de categorías y etiquetas por tipo. |
+
+- **Permisos:** seller y logistics ven todo en modo lectura (sin crear, editar, archivar ni
+  seleccionar). Si entran a `/new`, vuelven al listado.
+- **Filtros en la URL:** búsqueda (debounce de 300 ms), categoría (incluye subcategorías),
+  etiquetas por tipo con "cualquiera/todas", estado, "con unidades individuales", orden y página
+  (`?q=&cat=&tags=&mode=all&status=&units=1&sort=&page=`). Solo van los valores distintos del
+  default. Atrás y adelante funcionan, y un link se puede compartir.
+- **Paginado:** "Cargar más" de a 40 (en el celular también carga solo al llegar al final). Con
+  `page=3` en la URL se cargan las 3 páginas.
+- **Edición en lote:** "Seleccionar" + checkboxes (tarjetas o tabla) y "todos los de esta página";
+  barra fija abajo con cambiar categoría, cambiar precio, agregar o quitar etiquetas y archivar.
+  Cada acción confirma con la cantidad.
+- **Ficha:** un formulario por secciones con barra de guardar fija abajo, aviso al salir con
+  cambios sin guardar y los `warnings` de la API como avisos. Archivar avisa antes si está en packs
+  activos. "Duplicar" crea una copia sin código, fotos, unidades ni relaciones, y la abre.
+- **Montos:** strings de punta a punta (sin floats), con el separador decimal del idioma-país del
+  negocio; la suma de un pack se calcula en centavos.
+- **Fotos:** arrastrar o "Agregar fotos" (`accept="image/*"`: en el celular ofrece cámara y
+  galería). Tipo y 15 MB se validan antes de pedir la URL. Hasta 3 subidas en paralelo, cada una
+  con su tarjeta: subiendo con % → procesando → lista, o error con "Reintentar" (reusa la URL si
+  sigue vigente; si no, borra la foto pendiente y pide otra). Mientras haya fotos procesando, se
+  consulta `GET .../images` cada 2 s durante hasta 3 minutos. Reordenar arrastrando (dnd-kit:
+  mouse, touch con pulsación corta y teclado), "Usar como portada", texto alternativo y borrar.
+  En un elemento o pack nuevo, las fotos elegidas esperan y se suben solas después del primer
+  guardado. Las subidas siguen si se cambia de pantalla dentro del catálogo.
+- **Etiquetas:** chips con autocompletado ordenado por uso. Lo escrito se normaliza igual que en
+  el backend: si ya existe ("rósa" → "Rosa") se usa la existente; si no, "Crear «…»".
+- **Query keys:** todo bajo `["tenant", slug, "catalog", ...]`. Editar un elemento refresca su
+  ficha, los listados y los packs; categorías y etiquetas cuando cambian sus conteos.
 
 ## Datos de ejemplo
 
