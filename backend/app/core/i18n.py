@@ -65,9 +65,19 @@ def parse_accept_language(header: str | None) -> str:
     return min(candidates)[2] if candidates else DEFAULT_LOCALE
 
 
-def get_locale(request: Request) -> str:
+async def get_locale(request: Request) -> str:
     """Dependencia de FastAPI: locale del request.
 
-    Por ahora solo `Accept-Language`. Cuando haya sesión, va primero el locale del usuario.
+    Con sesión válida, `users.locale`; si no, `Accept-Language` (default `es`). La sesión se
+    resuelve una vez por request (queda en `request.state`) con una transacción corta propia.
     """
+    # Import diferido: core no depende de los módulos al cargarse.
+    from app.modules.platform.auth import resolve_auth
+
+    try:
+        auth = await resolve_auth(request)
+    except Exception:  # noqa: BLE001  (sin base, el idioma igual tiene que salir)
+        auth = None
+    if auth is not None and auth.user.locale in SUPPORTED_LOCALES:
+        return auth.user.locale
     return parse_accept_language(request.headers.get("accept-language"))
