@@ -16,6 +16,10 @@ backend/
     core/errors.py        DomainError y su respuesta {"error": {code, message, params}}
     i18n/{es,en}.json     catálogos de textos para usuarios
     modules/platform/     tenants, usuarios, roles, membresías, invitaciones (docs/modules/platform.md)
+      auth.py             sesiones (cookie), login, invitaciones, rate limit de login
+      deps.py             guardas: current_user, require_platform_role, tenant_context, require_tenant_roles
+      csrf.py             chequeo de Origin en /api/* con cookie
+      api.py              /api/auth/*, /api/tenants/{slug}, /api/admin/tenants
     cli.py                `python -m app.cli` (create-platform-user, create-tenant)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
@@ -55,6 +59,9 @@ Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo
 - **Lo que no es de un tenant** (tenants, users, sessions, el selector de negocios, aceptar una
   invitación) va en `platform_session(user_id=..., invite_token_hash=...)`. Ver
   [docs/modules/platform.md](../docs/modules/platform.md).
+- **Endpoints autenticados, con las guardas de `app.modules.platform.deps`** (`CurrentUser`,
+  `require_platform_role`, `require_tenant_roles(GRUPO)`), y nunca con dependencias con `yield`
+  que tengan la base abierta (ver "Autenticación" en docs/modules/platform.md).
 - **Textos para usuarios, siempre localizados** (`es` y `en`): errores con
   `DomainError("modulo.codigo", params)` y la clave en `app/i18n/es.json` y `en.json`. Logs y CLI,
   en inglés.

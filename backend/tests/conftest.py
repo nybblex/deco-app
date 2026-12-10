@@ -154,3 +154,41 @@ async def app_db(migrated_db: PG, monkeypatch):
 
     await get_engine().dispose()
     clear_app_caches()
+
+
+PUBLIC_URL = "https://deco.example.test"
+
+
+@pytest.fixture()
+async def make_client(app_db, monkeypatch):
+    """Fábrica de clientes HTTP contra la app (create_app) y `app_db`.
+
+    make_client(base_url=PUBLIC_URL, ip="203.0.113.7", origin=<base_url>, app=None)
+    `origin=None` no manda el header Origin. Cada cliente tiene su propio cookie jar.
+    """
+    import httpx
+    from app.modules.platform.auth import login_limiter
+
+    login_limiter.reset()
+    clients = []
+
+    async def make(base_url=PUBLIC_URL, ip="203.0.113.7", origin="default", app=None):
+        monkeypatch.setenv("PUBLIC_BASE_URL", base_url)
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+        if app is None:
+            from app.main import create_app
+
+            app = create_app()
+        headers = {} if origin is None else {"Origin": base_url if origin == "default" else origin}
+        c = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=(ip, 50000)), base_url=base_url, headers=headers,
+        )
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()
+    login_limiter.reset()

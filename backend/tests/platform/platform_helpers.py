@@ -24,10 +24,23 @@ def tenant(c: psycopg.Connection, slug: str, name: str | None = None, status: st
     ).fetchone()[0]
 
 
-def user(c: psycopg.Connection, email: str, platform_role: str | None = None, status: str = "active") -> uuid.UUID:
+PASSWORD = "una-clave-de-prueba"  # >= 12
+
+
+def user(
+    c: psycopg.Connection,
+    email: str,
+    platform_role: str | None = None,
+    status: str = "active",
+    password: str | None = None,
+    locale: str = "es",
+) -> uuid.UUID:
+    from app.core.security import hash_password
+
     return c.execute(
-        "INSERT INTO platform.users (email, name, platform_role, status) VALUES (%s, %s, %s, %s) RETURNING id",
-        (email, email.split("@")[0], platform_role, status),
+        "INSERT INTO platform.users (email, name, platform_role, status, password_hash, locale)"
+        " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (email, email.split("@")[0], platform_role, status, hash_password(password) if password else None, locale),
     ).fetchone()[0]
 
 
@@ -49,3 +62,9 @@ def set_ctx(c: psycopg.Connection, tenant_id=None, user_id=None, invite_token_ha
             invite_token_hash.hex() if invite_token_hash else "",
         ),
     )
+
+
+async def login(client, email: str, password: str = PASSWORD):
+    r = await client.post("/api/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return r

@@ -7,10 +7,11 @@ Ver docs/modules/platform.md.
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.db import platform_session, set_context
@@ -34,6 +35,12 @@ PASSWORD_MIN_LENGTH = 12
 INVITE_TTL = timedelta(days=7)
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class HasId(Protocol):
+    """Un usuario (User, AuthUser...): de él solo se usa el id; el resto se relee de la base."""
+
+    id: UUID
 
 
 @dataclass(frozen=True)
@@ -233,7 +240,7 @@ async def list_user_tenants(user_id: UUID) -> list[TenantAccess]:
         return [TenantAccess(r.id, r.slug, r.name, r.role) for r in rows]
 
 
-async def can_access_tenant(user: User, tenant_id: UUID) -> str | None:
+async def can_access_tenant(user: HasId, tenant_id: UUID) -> str | None:
     """Rol efectivo de `user` en el tenant: su platform_role, el rol de su membresía activa,
     o None si no puede entrar. Lo usan las guardas de la API.
 
@@ -261,3 +268,70 @@ async def can_access_tenant(user: User, tenant_id: UUID) -> str | None:
                 Membership.status == "active",
             )
         )
+
+
+# ------------------------------------------------------------------- auditoría
+
+
+def audit_entry(
+    *,
+    tenant_id: UUID,
+    action: str,
+    entity: str,
+    entity_id: str | None = None,
+    data: dict | None = None,
+    actor_user_id: UUID | None = None,
+    actor_platform_role: str | None = None,
+) -> AuditLog:
+    """Fila de audit_log para agregar a una sesión con app.tenant_id = tenant_id.
+
+    `actor_platform_role`: el rol de plataforma con el que se actuó ("via platform role"), si
+    quien actúa entró al tenant por su platform_role y no por una membresía.
+    """
+    return AuditLog(
+        tenant_id=tenant_id, actor_user_id=actor_user_id, actor_platform_role=actor_platform_role,
+        action=action, entity=entity, entity_id=entity_id, data=data or {},
+    )
+
+
+# ------------------------------------------------------------- consulta de tenants
+
+
+@dataclass(frozen=True)
+class TenantInfo:
+    id: UUID
+    slug: str
+    name: str
+    status: str
+    timezone: str
+    default_locale: str
+    currency: str
+    created_at: datetime
+
+    @classmethod
+    def of(cls, t: Tenant) -> "TenantInfo":
+        return cls(t.id, t.slug, t.name, t.status, t.timezone, t.default_locale, t.currency, t.created_at)
+
+
+async def get_tenant_by_slug(slug: str) -> TenantInfo | None:
+    """Tenant no borrado con ese slug (sin distinguir mayúsculas), o None."""
+    async with platform_session() as s:
+        t = await s.scalar(
+            select(Tenant).where(Tenant.slug == (slug or "").strip().lower(), Tenant.deleted_at.is_(None))
+        )
+        return TenantInfo.of(t) if t else None
+
+
+async def list_tenants(q: str | None = None, limit: int = 50, offset: int = 0) -> tuple[list[TenantInfo], int]:
+    """Todos los tenants no borrados (activos y suspendidos), por nombre. `q` busca en nombre y
+    slug (contiene, sin distinguir mayúsculas). Devuelve (página, total)."""
+    where = [Tenant.deleted_at.is_(None)]
+    if q and q.strip():
+        pattern = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        where.append(Tenant.name.ilike(pattern, escape="\\") | Tenant.slug.ilike(pattern, escape="\\"))
+    async with platform_session() as s:
+        total = await s.scalar(select(func.count()).select_from(Tenant).where(*where))
+        rows = (await s.scalars(
+            select(Tenant).where(*where).order_by(Tenant.name, Tenant.slug).limit(limit).offset(offset)
+        )).all()
+        return [TenantInfo.of(t) for t in rows], int(total or 0)

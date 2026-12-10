@@ -9,6 +9,8 @@ from app.api.health import router as health_router
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import register_error_handlers
+from app.modules.platform.api import admin_router, auth_router, tenants_router
+from app.modules.platform.csrf import OriginCheckMiddleware
 
 
 @asynccontextmanager
@@ -29,7 +31,10 @@ def create_app() -> FastAPI:
         openapi_url=None if prod else "/openapi.json",
     )
     register_error_handlers(app)
+    app.add_middleware(OriginCheckMiddleware)
     app.include_router(health_router)
+    for router in (auth_router, tenants_router, admin_router):
+        app.include_router(router)
     return app
 
 
