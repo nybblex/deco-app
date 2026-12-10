@@ -61,6 +61,28 @@ def enable_tenant_rls(schema: str, table: str) -> None:
     )
 
 
+def enable_rls_with_policies(schema: str, table: str, policies: dict[str, str]) -> None:
+    """ENABLE + FORCE RLS con policies propias (para tablas que no son solo "por tenant").
+
+    `policies`: nombre -> cuerpo de CREATE POLICY después de `ON <tabla>`, por ejemplo
+    `"FOR SELECT USING (user_id = platform.current_app_user_id())"`. Las policies
+    permisivas se combinan con OR. Se borran con la tabla.
+    """
+    fq = f'"{schema}"."{table}"'
+    op.execute(f"ALTER TABLE {fq} ENABLE ROW LEVEL SECURITY")
+    op.execute(f"ALTER TABLE {fq} FORCE ROW LEVEL SECURITY")
+    for name, body in policies.items():
+        op.execute(f'CREATE POLICY "{name}" ON {fq} {body}')
+
+
+def add_updated_at_trigger(schema: str, table: str) -> None:
+    """Trigger BEFORE UPDATE que pone updated_at = now() (platform.set_updated_at, de 0002)."""
+    op.execute(
+        f'CREATE TRIGGER set_updated_at BEFORE UPDATE ON "{schema}"."{table}" '
+        "FOR EACH ROW EXECUTE FUNCTION platform.set_updated_at()"
+    )
+
+
 def grant_module_schema(schema: str) -> None:
     """Permisos de un schema de módulo para app_rw / app_ro, actuales y futuros."""
     s = f'"{schema}"'

@@ -7,7 +7,6 @@ el deploy no llega a producción.
 import psycopg
 from alembic import command
 from alembic.script import ScriptDirectory
-
 from conftest import PASSWORDS
 
 
@@ -53,3 +52,42 @@ def test_app_rw_entra_y_no_es_duenio(fresh_db, alembic_cfg):
             "WHERE r.rolname = current_user"
         ).fetchone()[0]
     assert owned == 0
+
+
+# Misma consulta que infra/backup/pg-restore-test.sh y que infra/db/tests/rls_smoke.sql.
+TABLES_WITH_TENANT_ID_WITHOUT_FORCED_RLS = """
+    SELECT n.nspname || '.' || c.relname
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r'
+      AND EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+      AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+"""
+
+
+def test_toda_tabla_con_tenant_id_tiene_rls_forzado(fresh_db, alembic_cfg):
+    command.upgrade(alembic_cfg, "head")
+    with fresh_db.admin_conn("app") as c:
+        assert c.execute(TABLES_WITH_TENANT_ID_WITHOUT_FORCED_RLS).fetchall() == []
+        n = c.execute(
+            "SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid"
+            " WHERE a.attname = 'tenant_id' AND c.relkind = 'r'"
+        ).fetchone()[0]
+    assert n >= 3  # memberships, invitations, audit_log
+
+
+def test_downgrade_a_base_y_upgrade_de_nuevo(fresh_db, alembic_cfg):
+    command.upgrade(alembic_cfg, "head")
+    command.downgrade(alembic_cfg, "base")
+    with fresh_db.admin_conn("app") as c:
+        left = c.execute(
+            "SELECT string_agg(c.relname, ', ') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'platform' AND c.relkind IN ('r', 'S') AND c.relname <> 'alembic_version'"
+        ).fetchone()[0]
+        funcs = c.execute(
+            "SELECT string_agg(p.proname, ', ') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE n.nspname = 'platform'"
+        ).fetchone()[0]
+    assert left is None
+    assert funcs is None
+    command.upgrade(alembic_cfg, "head")

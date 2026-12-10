@@ -56,7 +56,7 @@ def _local(admin_url: str) -> PG:
         p = subprocess.run(
             ["psql", "-X", "-h", u.hostname, "-p", str(u.port or 5432), "-U", u.username,
              "-d", "app", "-f", str(DB_DIR / rel)],
-            capture_output=True, text=True, env=env,
+            capture_output=True, text=True, env=env, check=False,
         )
         return p.returncode, p.stdout + p.stderr
 
@@ -109,3 +109,86 @@ def alembic_cfg(fresh_db: PG, monkeypatch):
     monkeypatch.setenv("ALEMBIC_DATABASE_URL", fresh_db.url("app_owner", PASSWORDS["APP_OWNER_PASSWORD"]))
     monkeypatch.chdir(BACKEND)
     return Config(str(BACKEND / "alembic.ini"))
+
+
+# ------------------------------------------------------------ base migrada para tests de módulos
+
+PLATFORM_TABLES = ("audit_log", "invitations", "memberships", "sessions", "users", "tenants")
+
+
+def clear_app_caches() -> None:
+    from app.core.config import get_settings
+    from app.core.db import expected_migration_head, get_engine, get_sessionmaker
+
+    for f in (get_settings, get_engine, get_sessionmaker, expected_migration_head):
+        f.cache_clear()
+
+
+@pytest.fixture(scope="module")
+def migrated_db(pg: PG):
+    """Base `app` recreada y migrada a head UNA vez por módulo (las tablas se vacían por test)."""
+    from alembic import command
+    from alembic.config import Config
+
+    pg.recreate_app_db()
+    code, out = pg.run_sql_file("init.sql")
+    assert code == 0, out
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ALEMBIC_DATABASE_URL", pg.url("app_owner", PASSWORDS["APP_OWNER_PASSWORD"]))
+        mp.chdir(BACKEND)
+        command.upgrade(Config(str(BACKEND / "alembic.ini")), "head")
+    return pg
+
+
+@pytest.fixture()
+async def app_db(migrated_db: PG, monkeypatch):
+    """App configurada contra `migrated_db` (rol app_rw), con las tablas de platform vacías."""
+    with migrated_db.admin_conn("app") as c:
+        c.execute("TRUNCATE " + ", ".join(f"platform.{t}" for t in PLATFORM_TABLES) + " CASCADE")
+    monkeypatch.setenv("DATABASE_URL", migrated_db.url("app_rw", PASSWORDS["APP_RW_PASSWORD"]))
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://deco.example.test")
+    monkeypatch.delenv("HATCHET_CLIENT_TOKEN", raising=False)
+    clear_app_caches()
+    yield migrated_db
+    from app.core.db import get_engine
+
+    await get_engine().dispose()
+    clear_app_caches()
+
+
+PUBLIC_URL = "https://deco.example.test"
+
+
+@pytest.fixture()
+async def make_client(app_db, monkeypatch):
+    """Fábrica de clientes HTTP contra la app (create_app) y `app_db`.
+
+    make_client(base_url=PUBLIC_URL, ip="203.0.113.7", origin=<base_url>, app=None)
+    `origin=None` no manda el header Origin. Cada cliente tiene su propio cookie jar.
+    """
+    import httpx
+    from app.modules.platform.auth import login_limiter
+
+    login_limiter.reset()
+    clients = []
+
+    async def make(base_url=PUBLIC_URL, ip="203.0.113.7", origin="default", app=None):
+        monkeypatch.setenv("PUBLIC_BASE_URL", base_url)
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+        if app is None:
+            from app.main import create_app
+
+            app = create_app()
+        headers = {} if origin is None else {"Origin": base_url if origin == "default" else origin}
+        c = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=(ip, 50000)), base_url=base_url, headers=headers,
+        )
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        await c.aclose()
+    login_limiter.reset()

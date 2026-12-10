@@ -7,16 +7,15 @@ Create Date: 2026-12-07
 Requiere que infra/db/init.sql ya haya corrido en el ambiente (roles y extensiones).
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 from alembic import op
-
 from app.db.migration_helpers import MODULE_SCHEMAS, grant_module_schema
 
 revision: str = "0001"
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 REQUIRED_EXTENSIONS = ("vector", "pgcrypto", "citext")
 REQUIRED_ROLES = ("app_rw", "app_ro")

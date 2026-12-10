@@ -11,6 +11,8 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",
     "hatchet-sdk==2.0.2",
+    "argon2-cffi==25.1.0",
+    "tzdata==2026.6",
 ]
 
 [dependency-groups]
