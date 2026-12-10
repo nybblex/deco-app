@@ -1,5 +1,6 @@
 # Deploy automático: push a `test` → ambiente test; push a `main` → prod.
-# tests → build (imagen ghcr.io/nybblex/deco-backend:<sha corto>) → deploy + check.
+# tests → build (imágenes ghcr.io/nybblex/deco-backend:<sha corto> y deco-web:<sha corto>) →
+# deploy + check.
 # Los .env NO están en GitHub: el droplet ya tiene /srv/deco/.env (se sube desde la Mac).
 name: deploy
 
@@ -47,11 +48,11 @@ jobs:
       # Action de terceros: fijada por SHA del commit (tag v4.1.0), no por tag movible.
       - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
-      - name: build-backend.sh
+      - name: build-images.sh (backend + web)
         env:
           IMAGE_TAG: ${{ steps.tag.outputs.tag }}
           SKIP_CLEAN_CHECK: "1"
-        run: infra/scripts/build-backend.sh
+        run: infra/scripts/build-images.sh
 
   deploy:
     needs: build
@@ -107,7 +108,7 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| Ambiente | \`$DECO_ENV\` |"
-            echo "| Imagen | \`ghcr.io/nybblex/deco-backend:$IMAGE_TAG\` |"
+            echo "| Imágenes | \`ghcr.io/nybblex/deco-backend:$IMAGE_TAG\`, \`ghcr.io/nybblex/deco-web:$IMAGE_TAG\` |"
             echo "| Commit | \`$GITHUB_SHA\` |"
             echo "| deploy.sh | $DEPLOY_OUTCOME |"
             echo "| deco-app.sh | $CHECK_OUTCOME |"

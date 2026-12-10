@@ -1,0 +1,56 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces";
+
+/*
+ * Tailwind lee los tokens del theme (variables --deco-*, que aplica src/theme/theme.ts desde
+ * tokens.json). Acá NO hay colores: solo el mapeo de nombres de Tailwind → variables.
+ */
+@theme inline {
+  --color-background: var(--deco-color-background);
+  --color-surface: var(--deco-color-surface);
+  --color-foreground: var(--deco-color-foreground);
+  --color-muted: var(--deco-color-muted);
+  --color-muted-foreground: var(--deco-color-muted-foreground);
+  --color-accent: var(--deco-color-accent);
+  --color-accent-foreground: var(--deco-color-accent-foreground);
+  --color-primary: var(--deco-color-primary);
+  --color-primary-hover: var(--deco-color-primary-hover);
+  --color-primary-foreground: var(--deco-color-primary-foreground);
+  --color-success: var(--deco-color-success);
+  --color-success-foreground: var(--deco-color-success-foreground);
+  --color-success-muted: var(--deco-color-success-muted);
+  --color-success-muted-foreground: var(--deco-color-success-muted-foreground);
+  --color-danger: var(--deco-color-danger);
+  --color-danger-foreground: var(--deco-color-danger-foreground);
+  --color-danger-muted: var(--deco-color-danger-muted);
+  --color-danger-muted-foreground: var(--deco-color-danger-muted-foreground);
+  --color-border: var(--deco-color-border);
+  --color-input: var(--deco-color-input);
+  --color-ring: var(--deco-color-ring);
+  --color-overlay: var(--deco-color-overlay);
+  --font-sans: var(--deco-font-sans);
+  --font-serif: var(--deco-font-serif);
+  --radius-lg: var(--deco-radius);
+  --radius-md: calc(var(--deco-radius) - 0.25rem);
+  --radius-sm: calc(var(--deco-radius) - 0.5rem);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    @apply min-h-dvh;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-serif tracking-tight;
+  }
+}

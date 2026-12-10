@@ -1,9 +1,10 @@
 # Droplet de Deco Eventos (prod y test usan este mismo archivo). Vive en /srv/deco.
 #   .env          secretos del ambiente (lo sube push-deco.sh)
-#   release.env   BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha> (lo escribe deploy.sh)
+#   release.env   BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha> y
+#                 WEB_IMAGE=ghcr.io/nybblex/deco-web:<sha> (mismo sha; lo escribe deploy.sh)
 # Siempre: docker compose --env-file .env --env-file release.env ...
 #
-# BACKEND_IMAGE tiene default en vez de `:?` a propósito: compose interpola TODO el archivo,
+# BACKEND_IMAGE y WEB_IMAGE tienen default en vez de `:?` a propósito: compose interpola TODO el archivo,
 # y los backups (pg-backup.sh) y los comandos a mano solo cargan .env. Con `:?` fallarían
 # aunque solo toquen postgres. La guardia está en deploy.sh y checks/deco-app.sh, que
 # cortan si release.env no tiene una imagen real. El placeholder no existe en GHCR.
@@ -69,6 +70,19 @@ services:
       postgres:
         condition: service_healthy
     mem_limit: 384m
+
+  # Console (SPA estática en /console). Caddy le manda /console* del dominio base.
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/nybblex/deco-web:sin-release}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/console/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    mem_limit: 64m
 
   # Solo con `docker compose run --rm migrate` (lo hace deploy.sh).
   migrate:

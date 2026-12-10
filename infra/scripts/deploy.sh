@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Deploy del backend de Deco (api + worker + migraciones) a un ambiente.
+# Deploy de Deco (api + worker + migraciones + console web) a un ambiente.
 #
 # Uso: ./infra/scripts/deploy.sh <prod|test> <sha>
-#   sha: tag de ghcr.io/nybblex/deco-backend (lo imprime build-backend.sh)
+#   sha: tag de ghcr.io/nybblex/deco-backend y ghcr.io/nybblex/deco-web (mismo sha; lo
+#   imprime build-images.sh)
 #
 # Pasos (corta en el primer error):
 #   1. push-deco.sh (archivos, .env, postgres)
-#   2. docker login en GHCR + pull de la imagen nueva
+#   2. docker login en GHCR + pull de las dos imágenes nuevas
 #   3. ¿hay migraciones pendientes? en prod, backup antes de migrar
 #   4. migrate (alembic upgrade head). Si falla, la versión anterior sigue corriendo.
-#   5. release.env ← imagen nueva (la anterior queda en release.prev.env); up de proxy, api, worker
-#   6. /health público con la versión nueva, api healthy en Docker y /health/deep desde adentro
+#   5. release.env ← imágenes nuevas (las anteriores quedan en release.prev.env); up de proxy,
+#      api, worker y web
+#   6. /health público con la versión nueva, api healthy en Docker, /health/deep desde adentro
+#      y /console/ → 200 con HTML
 # Si 5 o 6 fallan: logs y el comando de rollback. No hay rollback automático.
 #
 # Entorno (CI): DECO_HOST (en vez de terraform) y SKIP_ENV_SYNC=1 (no sube el .env y
@@ -23,11 +26,13 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 SHA="${2:-}"
 if ! [[ "$SHA" =~ ^[0-9a-f]{7,40}$ ]]; then
-  echo "Uso: $0 <prod|test> <sha>   (sha corto del commit; ver build-backend.sh)" >&2
+  echo "Uso: $0 <prod|test> <sha>   (sha corto del commit; ver build-images.sh)" >&2
   exit 2
 fi
 NEW_IMAGE="$BACKEND_REPO:$SHA"
+NEW_WEB_IMAGE="$WEB_REPO:$SHA"
 HEALTH_TIMEOUT_S=90
+CONSOLE_TIMEOUT_S=60
 
 step() { printf '\n== [%s] %s\n' "$DECO_ENV" "$*"; }
 die()  { printf '\nERROR [%s]: %s\n' "$DECO_ENV" "$*" >&2; exit 1; }
@@ -40,7 +45,7 @@ step "1/6 push-deco.sh"
 
 PREV_IMAGE="$(ssh deploy@"$HOST" 'sed -n "s/^BACKEND_IMAGE=//p" /srv/deco/release.env | tail -n1')"
 echo "Versión actual: ${PREV_IMAGE:-(ninguna)}"
-echo "Versión nueva:  $NEW_IMAGE"
+echo "Versión nueva:  $NEW_IMAGE + $NEW_WEB_IMAGE"
 
 # ------------------------------------------------------------------ 2
 step "2/6 docker login ghcr.io + pull"
@@ -54,10 +59,10 @@ printf '%s' "$GHCR_PULL_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password
 echo "login OK"
 EOF
 
-remote "$NEW_IMAGE" <<'EOF' || die "No se pudo bajar $NEW_IMAGE. ¿Existe? (build-backend.sh lo sube)"
+remote "$NEW_IMAGE" "$NEW_WEB_IMAGE" <<'EOF' || die "No se pudo bajar $NEW_IMAGE o $NEW_WEB_IMAGE. ¿Existen? (build-images.sh las sube)"
 set -euo pipefail
 cd /srv/deco
-BACKEND_IMAGE="$1" docker compose --env-file .env --env-file release.env pull --quiet api </dev/null
+BACKEND_IMAGE="$1" WEB_IMAGE="$2" docker compose --env-file .env --env-file release.env pull --quiet api web </dev/null
 echo "pull OK"
 EOF
 
@@ -109,7 +114,7 @@ on_fail() {
   printf '\nERROR [%s]: %s\n' "$DECO_ENV" "$1" >&2
   echo
   echo "---- últimos logs (api, worker, proxy)"
-  ssh deploy@"$HOST" 'cd /srv/deco && docker compose --env-file .env --env-file release.env logs --tail 40 --no-color api worker; docker compose --env-file .env --env-file release.env logs --tail 15 --no-color proxy' || true
+  ssh deploy@"$HOST" 'cd /srv/deco && docker compose --env-file .env --env-file release.env logs --tail 40 --no-color api worker; docker compose --env-file .env --env-file release.env logs --tail 15 --no-color proxy web' || true
   echo
   if [ -n "$PREV_IMAGE" ] && [ "$PREV_IMAGE" != "$NEW_IMAGE" ] && [ "$PREV_IMAGE" != "$BACKEND_IMAGE_PLACEHOLDER" ]; then
     echo "Rollback (las migraciones son compatibles hacia atrás):"
@@ -120,28 +125,29 @@ on_fail() {
   exit 1
 }
 
-step "5/6 release.env + up (proxy, api, worker)"
-remote "$NEW_IMAGE" "$BACKEND_IMAGE_PLACEHOLDER" <<'EOF' || on_fail "No se pudo levantar la versión nueva."
+step "5/6 release.env + up (proxy, api, worker, web)"
+remote "$NEW_IMAGE" "$NEW_WEB_IMAGE" "$BACKEND_IMAGE_PLACEHOLDER" "$WEB_IMAGE_PLACEHOLDER" <<'EOF' || on_fail "No se pudo levantar la versión nueva."
 set -euo pipefail
 cd /srv/deco
-new="$1"; placeholder="$2"
+new="$1"; new_web="$2"; placeholder="$3"; web_placeholder="$4"
 cur=$(sed -n 's/^BACKEND_IMAGE=//p' release.env | tail -n1)
 if [ -n "$cur" ] && [ "$cur" != "$new" ]; then
-  printf 'BACKEND_IMAGE=%s\n' "$cur" > release.prev.env
+  cp release.env release.prev.env
 fi
-printf 'BACKEND_IMAGE=%s\n' "$new" > release.env.tmp && mv release.env.tmp release.env
+printf 'BACKEND_IMAGE=%s\nWEB_IMAGE=%s\n' "$new" "$new_web" > release.env.tmp && mv release.env.tmp release.env
 
-# Guardia: nunca levantar api/worker sin una imagen real en release.env.
+# Guardia: nunca levantar api/worker/web sin imágenes reales en release.env.
 written=$(sed -n 's/^BACKEND_IMAGE=//p' release.env | tail -n1)
-if [ -z "$written" ] || [ "$written" = "$placeholder" ]; then
-  echo "release.env no tiene una imagen real (BACKEND_IMAGE='$written')" >&2
+written_web=$(sed -n 's/^WEB_IMAGE=//p' release.env | tail -n1)
+if [ -z "$written" ] || [ "$written" = "$placeholder" ] || [ -z "$written_web" ] || [ "$written_web" = "$web_placeholder" ]; then
+  echo "release.env no tiene imágenes reales (BACKEND_IMAGE='$written' WEB_IMAGE='$written_web')" >&2
   exit 1
 fi
 
 dc() { docker compose --env-file .env --env-file release.env "$@" </dev/null; }
 # Sin --build: la imagen de Caddy se construye solo si no existe. Si cambia
 # infra/caddy/Dockerfile, borrar la imagen (docker image rm deco-caddy:local) y redeployar.
-dc up -d --remove-orphans proxy api worker
+dc up -d --remove-orphans proxy api worker web
 # El Caddyfile se monta como archivo: recargarlo por si cambió.
 dc exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 dc ps
@@ -187,6 +193,20 @@ print(code); print(body.decode())
 done
 [ "$deep_code" = 200 ] || on_fail "/health/deep respondió ${deep_code:-sin respuesta} (esperado 200)."
 
+echo "-- https://$APP_DOMAIN/console/ → 200 con HTML (hasta ${CONSOLE_TIMEOUT_S}s)"
+console_html="$(mktemp)"
+deadline=$((SECONDS + CONSOLE_TIMEOUT_S))
+while :; do
+  console="$(curl -sS --max-time 5 -o "$console_html" -w '%{http_code} %{content_type}' "https://$APP_DOMAIN/console/" 2>&1 || true)"
+  if [[ "$console" == "200 text/html"* ]] && grep -q 'id="root"' "$console_html"; then
+    echo "OK: $console"
+    break
+  fi
+  [ "$SECONDS" -ge "$deadline" ] && on_fail "/console/ no respondió 200 con el HTML de la console en ${CONSOLE_TIMEOUT_S}s (último: $console)."
+  sleep 3
+done
+rm -f "$console_html"
+
 echo
-echo "Deploy OK: $DECO_ENV → $NEW_IMAGE"
+echo "Deploy OK: $DECO_ENV → $NEW_IMAGE + $NEW_WEB_IMAGE"
 echo "Siguiente: ./infra/checks/deco-app.sh $DECO_ENV"

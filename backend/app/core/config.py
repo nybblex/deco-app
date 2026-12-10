@@ -1,8 +1,10 @@
 """Configuración de la app: solo variables de entorno."""
 
 from functools import lru_cache
+from typing import Annotated
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -18,6 +20,17 @@ class Settings(BaseSettings):
     db_max_overflow: int = 5
     # URL pública de la app, sin barra final (links de invitación). Ej.: https://deco.autoflex.app
     public_base_url: str = "http://localhost:8000"
+    # SOLO DESARROLLO: orígenes extra que pasan el chequeo de Origin (CSRF) además del de
+    # PUBLIC_BASE_URL, separados por coma. Ej.: http://localhost:5173 (Vite). En los droplets no
+    # se define: queda vacía.
+    extra_allowed_origins: Annotated[list[str], NoDecode] = []
+
+    @field_validator("extra_allowed_origins", mode="before")
+    @classmethod
+    def _split_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [o.strip().rstrip("/").lower() for o in v.split(",") if o.strip()]
+        return v
 
 
 @lru_cache

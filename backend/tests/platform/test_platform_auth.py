@@ -371,3 +371,23 @@ async def test_error_de_validacion_localizado_sin_valores(make_client):
     assert err["message"] == "Some of the data sent is not valid. Check it and try again."
     assert err["params"] == {"fields": ["password"]}
     assert "123456789012345" not in r.text
+
+
+async def test_extra_allowed_origins_solo_suma_los_listados(app_db, make_client, monkeypatch):
+    """EXTRA_ALLOWED_ORIGINS (solo desarrollo): suma orígenes al chequeo de Origin."""
+    monkeypatch.setenv("EXTRA_ALLOWED_ORIGINS", " http://localhost:5173/ , http://localhost:4173")
+    with admin(app_db) as c:
+        user(c, "a@x.test", password=PASSWORD)
+    api = await make_client()
+    await login(api, "a@x.test")
+    for origin, code in (("http://localhost:5173", 200), ("http://LOCALHOST:4173", 200),
+                         ("http://localhost:3000", 403), ("https://deco.example.test", 200)):
+        r = await api.patch("/api/auth/me", json={"name": "Ana"}, headers={"Origin": origin})
+        assert r.status_code == code, origin
+
+
+def test_extra_allowed_origins_vacio_por_default(monkeypatch):
+    from app.core.config import Settings
+
+    monkeypatch.delenv("EXTRA_ALLOWED_ORIGINS", raising=False)
+    assert Settings(database_url="x").extra_allowed_origins == []

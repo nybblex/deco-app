@@ -35,3 +35,58 @@ jobs:
       # testcontainers levanta pgvector/pgvector:0.8.7-pg16-bookworm con el Docker del runner.
       - name: pytest
         run: uv run pytest
+
+  # Console (web/): lint, formato, tipos, tests (incluye claves i18n y tokens del theme), build y
+  # que el cliente OpenAPI commiteado coincida con el backend actual.
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.22.3"
+
+      # pnpm en la versión de `packageManager` (package.json), sin action de terceros.
+      - name: pnpm (corepack)
+        run: corepack enable && pnpm --version
+        env:
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+
+      - name: lint
+        run: pnpm lint
+
+      - name: format
+        run: pnpm format:check
+
+      - name: typecheck
+        run: pnpm typecheck
+
+      - name: vitest (i18n, theme, pantallas)
+        run: pnpm test
+
+      - name: build
+        run: pnpm build
+
+      # El export del OpenAPI necesita el backend (uv), no una base.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: cliente OpenAPI al día (pnpm api:check)
+        run: |
+          (cd ../backend && uv sync --frozen)
+          pnpm api:check || {
+            echo "::error::web/src/api no coincide con el backend: correr 'pnpm api:gen' en web/ y commitear."
+            exit 1
+          }
