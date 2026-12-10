@@ -3,6 +3,7 @@
 admin y superadmin, salvo los endpoints marcados como solo superadmin.
 """
 
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -64,6 +65,26 @@ class PlatformUserIn(BaseModel):
     platform_role: str = Field(max_length=20)
 
 
+class AdminTenantOut(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    status: str
+    timezone: str
+    default_locale: str
+    currency: str
+    created_at: datetime
+    active_members: int
+    last_activity_at: datetime | None
+
+
+class AdminTenantPage(BaseModel):
+    items: list[AdminTenantOut]
+    total: int
+    limit: int
+    offset: int
+
+
 # ======================================================================= negocios
 
 
@@ -74,7 +95,7 @@ async def list_tenants(
     status: Annotated[str | None, Query(max_length=20)] = None,
     limit: Limit = 50,
     offset: Offset = 0,
-) -> dict[str, Any]:
+) -> AdminTenantPage:
     return await admin.list_tenants(q, status, limit, offset)
 
 

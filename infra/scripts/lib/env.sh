@@ -27,11 +27,16 @@ case "$DECO_ENV" in
     ;;
 esac
 
-# Imagen que compose usa si release.env no tiene BACKEND_IMAGE (ver infra/deco/compose.yml).
+# Imágenes que compose usa si release.env no tiene BACKEND_IMAGE / WEB_IMAGE (ver
+# infra/deco/compose.yml). No existen en GHCR: sirven para detectar "nunca se deployó".
 # shellcheck disable=SC2034
 BACKEND_IMAGE_PLACEHOLDER="ghcr.io/nybblex/deco-backend:sin-release"
 # shellcheck disable=SC2034
 BACKEND_REPO="ghcr.io/nybblex/deco-backend"
+# shellcheck disable=SC2034
+WEB_IMAGE_PLACEHOLDER="ghcr.io/nybblex/deco-web:sin-release"
+# shellcheck disable=SC2034
+WEB_REPO="ghcr.io/nybblex/deco-web"
 
 if [ -n "${DECO_HOST:-}" ]; then
   HOST="$DECO_HOST"

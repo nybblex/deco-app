@@ -4,10 +4,10 @@
 	acme_dns digitalocean {$DO_DNS_TOKEN}
 }
 
-# App: dominio del ambiente + un subdominio por tenant (wildcard).
-#   prod: deco.autoflex.app, *.deco.autoflex.app
-#   test: test.deco.autoflex.app, *.test.deco.autoflex.app
-{$APP_DOMAIN}, *.{$APP_DOMAIN} {
+# Lo común a los dos sitios: compresión, headers de seguridad, test sin indexar y
+# /health/deep cerrado (dispara una tarea en Hatchet en cada llamada; se llama solo desde
+# adentro del droplet: deploy.sh, checks/deco-app.sh, deep-check.sh).
+(common) {
 	encode zstd gzip
 
 	header {
@@ -17,13 +17,41 @@
 		-Server
 	}
 
-	# Test no se indexa.
 	@test_env expression `{env.APP_ENV} == "test"`
 	header @test_env X-Robots-Tag "noindex, nofollow"
 
-	# /health/deep dispara una tarea en Hatchet en cada llamada: no es público.
-	# Se llama solo desde adentro del droplet (deploy.sh, checks/deco-app.sh).
-	respond /health/deep* 404
+	# En un `handle` (y no un `respond` suelto): `handle` se evalúa antes que `respond`, así que
+	# el `handle` general del dominio base se lo ganaría y lo mandaría a la api.
+	handle /health/deep* {
+		respond 404
+	}
+}
+
+# Dominio base (prod: deco.autoflex.app; test: test.deco.autoflex.app):
+#   /console*  → web (la console; SPA con fallback a index.html)
+#   /          → /console/ (por ahora no hay sitio público)
+#   el resto   → api (/api/*, /health, /docs en test)
+{$APP_DOMAIN} {
+	import common
+
+	redir / /console/ 302
+
+	handle /console* {
+		reverse_proxy web:8080
+	}
+
+	handle {
+		reverse_proxy api:8000
+	}
+}
+
+# Subdominios de tenant (*.deco.autoflex.app): van a la api, pero NO sirven la console.
+*.{$APP_DOMAIN} {
+	import common
+
+	handle /console* {
+		respond 404
+	}
 
 	reverse_proxy api:8000
 }

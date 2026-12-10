@@ -10,7 +10,9 @@ de la autorización de todo lo demás.
 - **Entrega 3**: equipo del negocio (miembros, invitaciones, roles, datos y auditoría del
   negocio), administración de plataforma (negocios, usuarios, brokers, roles, auditoría de
   plataforma) y account tokens (activar cuenta y resetear contraseña sin mails).
-- **Pendiente**: la console (las pantallas).
+- **Entrega 4a**: la console web (`web/`): base, login, invitaciones, cuentas, selector de
+  negocio, shell del negocio, i18n, theme y deploy. Ver "Console".
+- **Pendiente (4b)**: pantallas de administración y de equipo en la console.
 
 Código:
 - `backend/app/modules/platform/`:
@@ -183,18 +185,109 @@ mano, scripts y migraciones de datos, y no depende de que todo pase por SQLAlche
   propias, como en memberships e invitations.
 - `add_updated_at_trigger(schema, table)`.
 
-## Console (pendiente)
+## Console (`web/`)
 
-Una sola app:
+Una sola app (Vite + React + TypeScript), servida en `/console` del dominio base. Los subdominios
+de tenant no la sirven, porque la cookie de sesión es host-only del dominio base. Cómo levantarla y
+probarla: `web/README.md`.
 
 - **Pantallas de un negocio:** `/console/{tenant}/...`. Nunca se duplican bajo admin: un admin usa
   las mismas pantallas que el owner.
 - **Pantallas de plataforma o de varios negocios:** `/console/admin/...`. Solo las ven y las usan
-  los roles de plataforma.
-- **Inicio:** `/console` va directo al negocio si el usuario tiene uno solo. Si tiene varios, o es
-  rol de plataforma, muestra el selector (`service.list_user_tenants`).
-- **Login:** `/console/login?tenant=<slug>`.
+  los roles de plataforma. El backend ya protege `/api/admin`; el front, además, redirige a `/`.
+- **Inicio:** `/console` va directo al negocio si el usuario tiene uno solo y no es rol de
+  plataforma. Si tiene varios, o es rol de plataforma, muestra el selector a pantalla completa, con
+  búsqueda.
+- **Login:** `/console/login?tenant=<slug>&redirect=<ruta>`. Después del login va a `redirect` (si
+  es una ruta interna), o a `tenant` si el usuario tiene acceso, o al inicio. Si ya hay sesión,
+  redirige sin mostrar el formulario.
 - **Invitación:** `/console/invite/{token}`.
+  - Si `needs_password`, pide nombre (opcional) y contraseña con confirmación.
+  - Si no, pide iniciar sesión como ese usuario (con el email ya cargado) y después aceptar. Con
+    la sesión de otro usuario, ofrece cerrarla.
+  - Al aceptar, entra al negocio.
+- **Cuenta:** `/console/account/{token}`: activar la cuenta o resetear la contraseña (account
+  tokens). Al terminar queda con sesión y va al inicio.
+
+### Shell del negocio
+
+- **Barra superior:**
+  - Selector de negocio: un combobox con búsqueda por nombre o slug. Para roles de plataforma
+    busca en `/api/admin/tenants?q=`; para el resto, filtra los negocios de `/me`. Cambiar de
+    negocio cambia el slug en la URL y conserva la sección (`/alfa/catalog` → `/beta/catalog`).
+  - Menú de usuario: nombre, rol en este negocio (y "vía rol de plataforma" si aplica), idioma,
+    cambiar contraseña y cerrar sesión.
+- **Navegación lateral** (en el celular, un menú desplegable):
+  - Inicio.
+  - Catálogo, Cotizaciones, Reservas, Equipo y Configuración, deshabilitados con "Próximamente"
+    (llegan en la 4b). Si se entra por URL a una de esas secciones, muestra un placeholder.
+  - **Admin**, solo para roles de plataforma.
+- **Inicio del negocio:** nombre, slug, zona horaria (con la hora local del negocio), moneda (con su
+  nombre y un ejemplo con `Intl`), idioma del negocio y el rol del usuario.
+- **Errores:**
+  - Slug inexistente o sin acceso: pantalla 404 localizada con link al selector. El backend
+    responde igual en los dos casos.
+  - Sesión vencida en cualquier pantalla (cualquier `auth.not_authenticated`): al login, con
+    `redirect` a la ruta actual.
+
+### Rutas y estado
+
+- **TanStack Router, code-based:** todo el árbol está en `web/src/app/router.tsx`, tipado y sin
+  plugin ni archivo generado. Las guardas van en `beforeLoad`:
+  - La ruta `app` (con sesión) carga `/me` o manda al login.
+  - `/` redirige al único negocio.
+  - `/admin` exige rol de plataforma.
+- **TanStack Query** para los datos. `/me` es la sesión: con 401 devuelve `null`, no error.
+
+### Cliente de la API
+
+Tipado con `openapi-typescript` y `openapi-fetch` (`web/src/api/`). Se genera con `pnpm api:gen`, que
+corre `python -m app.export_openapi` en el backend (sin servidor ni base) y genera los tipos. El
+CI falla si el cliente commiteado no coincide con el backend (`pnpm api:check`).
+
+- Los endpoints que usa la console declaran modelos de respuesta (`MeOut`, `TenantOut`,
+  `InvitationOut`, `AccountTokenOut`, `AdminTenantPage`) para que los tipos sean útiles.
+- `credentials: "include"` siempre.
+- Errores: se muestra el `message` localizado del backend. Por `code`, el front solo decide lo que
+  cambia la pantalla (`UI_ERROR_CODES`): `auth.not_authenticated` (al login),
+  `platform.tenant_not_found` (404), `auth.invitation_invalid` y `auth.account_token_invalid`
+  (pantalla de link inválido).
+
+### Idioma
+
+- `react-i18next`, con catálogos planos `web/src/locales/{es,en}.json` (claves con namespace). Un
+  test exige que tengan las mismas claves y los mismos parámetros.
+- Ningún texto visible escrito en los componentes: lo controla la regla
+  `i18next/no-literal-string` de ESLint.
+- El idioma es el de `/me` (`user.locale`) si hay sesión; si no, el del navegador (es/en), y si no
+  hay ninguno, `es`. Cambiarlo desde el menú de usuario hace `PATCH /api/auth/me` y la UI cambia al
+  instante.
+- Fechas, números y moneda con `Intl` (`web/src/lib/format.ts`), en el idioma del usuario y la zona
+  horaria del negocio activo.
+
+### Theme
+
+Theme "Rosé" como tokens en un solo archivo, `web/src/theme/tokens.json`.
+- `applyTheme()` los vuelca a variables CSS `--deco-*`, y Tailwind las lee (`web/src/index.css`,
+  `@theme inline`). Un theme por tenant, a futuro, es aplicar otro JSON.
+- Paleta: fondo marfil `#FBF7F2`, blush `#F6E7E2` / `#EFD8D1`, acento terracota-rosé `#9C4A3A`,
+  salvia `#47664F` para éxito, texto marrón cálido `#3A2A26`.
+- Fuentes self-hosted: Fraunces (serif) para títulos e Inter para el texto.
+- Tests:
+  - Cada par texto/fondo que usa la UI cumple AA (4,5:1).
+  - Ningún componente escribe colores: ni hex/rgb/hsl, ni la paleta de Tailwind.
+- Solo modo claro por ahora.
+
+### Desarrollo y deploy
+
+- **Desarrollo:** `pnpm dev` (Vite en `:5173`) con proxy de `/api` a la api de `compose.dev.yml`.
+  El chequeo de Origin acepta ese origen por `EXTRA_ALLOWED_ORIGINS` (ver "Configuración").
+- **Imagen:** `ghcr.io/nybblex/deco-web:<sha>`. Se construye con Node 24 y la sirve un Caddy
+  2.11.9-alpine liviano.
+  - Fallback SPA: cualquier ruta bajo `/console/` que no sea un archivo sirve `index.html`.
+  - Los assets con hash tienen cache de un año, inmutable; `index.html`, `no-cache`.
+- **Deploy:** `release.env` guarda `BACKEND_IMAGE` y `WEB_IMAGE` (mismo sha), y `deploy.sh`
+  verifica `/console/`. Ver `infra/README.md`.
 
 ## API
 
@@ -586,3 +679,8 @@ Para `create-platform-user` hace falta una terminal (`ssh -t`), porque pide la c
   ni un backup.
 - En `compose.dev.yml` es `http://localhost:8000`.
 - Sin la variable, la app usa `http://localhost:8000` (default de `Settings`).
+
+`EXTRA_ALLOWED_ORIGINS` (**solo desarrollo**): orígenes extra que pasan el chequeo de Origin
+(CSRF), separados por coma. En `compose.dev.yml` son `http://localhost:5173` (`pnpm dev`) y
+`http://localhost:4173` (`pnpm preview`, que usa el e2e). En los droplets no se define, así que
+queda vacía.

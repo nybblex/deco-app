@@ -26,6 +26,7 @@ backend/
       api_team.py         /api/tenants/{slug}/... (equipo, datos del negocio, audit)
       api_admin.py        /api/admin/*
     cli.py                `python -m app.cli` (create-platform-user, create-tenant)
+    export_openapi.py     `python -m app.export_openapi`: OpenAPI sin servidor (cliente de web/)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
     workers/main.py       worker deco-worker: `python -m app.workers.main`
@@ -45,6 +46,7 @@ backend/
 | `APP_ENV` | api | `dev` (default), `prod`… En `prod` no se publican `/docs` ni `/openapi.json`. |
 | `APP_VERSION` | api | Versión que reporta `/health`. En la imagen sale del build arg `APP_VERSION`. |
 | `PUBLIC_BASE_URL` | api, CLI | URL pública sin barra final (links de invitación). Default `http://localhost:8000`. En los droplets la arma `infra/deco/compose.yml` a partir de `APP_DOMAIN` (`https://${APP_DOMAIN}`): no va en el `.env`. |
+| `EXTRA_ALLOWED_ORIGINS` | api | **Solo desarrollo.** Orígenes extra para el chequeo de Origin (CSRF), separados por coma (la console de Vite: `http://localhost:5173`). En los droplets no se define. |
 
 Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo el worker).
 

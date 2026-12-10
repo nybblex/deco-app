@@ -153,12 +153,12 @@ docker compose -f /srv/deco/compose.yml exec -T postgres pg_restore -U postgres 
 ## Paso 8 — Ambientes y deploy
 
 ```
-deco/compose.yml           postgres + proxy (Caddy) + api + worker + migrate (profile)
-deco/Caddyfile             dominio del ambiente + wildcard de tenants, por DNS-01
+deco/compose.yml           postgres + proxy (Caddy) + api + worker + web (console) + migrate (profile)
+deco/Caddyfile             dominio del ambiente + wildcard de tenants, por DNS-01 (ver "Ruteo")
 scripts/lib/env.sh         selección de ambiente (prod | test): HOST, ENV_FILE, APP_DOMAIN
-scripts/build-backend.sh   imagen linux/amd64 → ghcr.io/nybblex/deco-backend:<sha>
-scripts/deploy.sh          deploy de una imagen a un ambiente
-checks/deco-app.sh         contenedores, HTTPS, wildcard, health checks, versión
+scripts/build-images.sh    imágenes linux/amd64 → ghcr.io/nybblex/deco-backend:<sha> y deco-web:<sha>
+scripts/deploy.sh          deploy de un sha (las dos imágenes) a un ambiente
+checks/deco-app.sh         contenedores, HTTPS, wildcard, health checks, versión, console
 ```
 
 ### Ambientes
@@ -175,11 +175,29 @@ no hay forma de tocar prod sin escribir `prod`. Si no hay credenciales de Terraf
 
 En el droplet (`/srv/deco`):
 - `.env`: secretos del ambiente (lo sube `push-deco.sh`).
-- `release.env`: `BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha>`, la versión corriendo (lo escribe `deploy.sh`).
+- `release.env`: `BACKEND_IMAGE=ghcr.io/nybblex/deco-backend:<sha>` y
+  `WEB_IMAGE=ghcr.io/nybblex/deco-web:<sha>` (mismo sha), la versión corriendo (lo escribe `deploy.sh`).
 - `release.prev.env`: la versión anterior.
 - Comandos a mano: `docker compose --env-file .env --env-file release.env ...`. Sin `release.env`,
-  compose usa la imagen placeholder `:sin-release` (no existe): postgres y los backups funcionan,
-  api y worker no levantan. `deploy.sh` y `deco-app.sh` cortan si `release.env` no tiene una imagen real.
+  compose usa las imágenes placeholder `:sin-release` (no existen): postgres y los backups funcionan,
+  api, worker y web no levantan. `deploy.sh` y `deco-app.sh` cortan si `release.env` no tiene
+  imágenes reales.
+
+### Ruteo (Caddyfile)
+
+| Host | Ruta | Va a |
+|---|---|---|
+| dominio base (`deco.autoflex.app`, `test.deco.autoflex.app`) | `/` | redirige a `/console/` (por ahora no hay sitio público) |
+| | `/console*` | `web:8080` (la console; fallback SPA a `index.html`) |
+| | `/health/deep*` | 404 (ver más abajo) |
+| | el resto (`/api/*`, `/health`, `/docs` en test) | `api:8000` |
+| subdominios de tenant (`*.deco.autoflex.app`) | `/console*` | 404: la console vive solo en el dominio base |
+| | `/health/deep*` | 404 |
+| | el resto | `api:8000` |
+
+La cookie de sesión es host-only del dominio base (`__Host-deco_session`): por eso la console no
+se sirve en los subdominios. `/health/deep` se bloquea con un `handle` (no con un `respond` suelto),
+porque en Caddy `handle` se evalúa antes que `respond`.
 
 ### Prerrequisitos
 
@@ -189,7 +207,7 @@ En el droplet (`/srv/deco`):
 - `DO_DNS_TOKEN`: token de DO con escritura en DNS (Caddy pide los certificados por DNS-01).
 - `GHCR_PULL_TOKEN`: PAT con `read:packages` (los droplets solo bajan). El deploy hace
   `docker login ghcr.io` en el droplet con el token por stdin.
-- En tu máquina: `docker login ghcr.io` con un PAT con `write:packages` (para `build-backend.sh`)
+- En tu máquina: `docker login ghcr.io` con un PAT con `write:packages` (para `build-images.sh`)
   y Docker con buildx (la Mac es ARM, los droplets amd64: el build es cruzado).
 
 ### Primera vez de un ambiente
@@ -197,8 +215,8 @@ En el droplet (`/srv/deco`):
 ```bash
 ./infra/scripts/push-deco.sh test       # archivos + .env + postgres
 ./infra/scripts/db-init.sh test         # roles, contraseñas, extensiones
-./infra/scripts/build-backend.sh        # imprime el <sha>
-./infra/scripts/deploy.sh test <sha>    # migra, levanta proxy/api/worker, verifica
+./infra/scripts/build-images.sh         # imprime el <sha>
+./infra/scripts/deploy.sh test <sha>    # migra, levanta proxy/api/worker/web, verifica
 ./infra/checks/deco-db.sh test
 ./infra/checks/deco-app.sh test
 ```
@@ -209,7 +227,7 @@ si `/health` tarda más de 90 s, esperar 2 minutos y correr `checks/deco-app.sh`
 ### Flujo normal
 
 ```bash
-./infra/scripts/build-backend.sh          # árbol limpio; tag = sha corto de HEAD
+./infra/scripts/build-images.sh           # árbol limpio; tag = sha corto de HEAD (backend y web)
 ./infra/scripts/deploy.sh test <sha>
 ./infra/checks/deco-app.sh test
 ./infra/scripts/deploy.sh prod <sha>      # la MISMA imagen que se probó en test
@@ -219,6 +237,8 @@ si `/health` tarda más de 90 s, esperar 2 minutos y correr `checks/deco-app.sh`
 `deploy.sh` corta en el primer error. Antes de migrar compara `alembic current` (base) con
 `alembic heads` (imagen nueva); si difieren y es prod, corre `pg-backup@deco` y, si el backup falla,
 no migra. Si la migración falla, la versión anterior sigue corriendo (todavía no se cambió `release.env`).
+Al final verifica `/health` (versión nueva), el healthcheck de Docker del api, `/health/deep` desde
+adentro y `https://<dominio>/console/` → 200 con el HTML de la console.
 
 ### Rollback
 
@@ -263,6 +283,10 @@ actualización sin querer (`docker compose pull`/`up` baja exactamente lo que di
 | `caddy:2.11.9` + plugin `caddy-dns/digitalocean` (pseudo-versión de Go) | `caddy/Dockerfile` |
 | `amazon/aws-cli:2.22.35` | `backup/lib.sh` |
 | `python:3.12.16-slim-trixie`, `ghcr.io/astral-sh/uv:0.11.33` | `backend/Dockerfile`, `checks/hatchet-ping/run.sh` |
+| `node:24.22.3-alpine` (build) + `caddy:2.11.9-alpine` (servidor estático) | `web/Dockerfile`; Node también en `ci.yml` y `e2e.yml` |
+
+Las dependencias de la console (pnpm en `packageManager`, paquetes en versión exacta) están en
+`web/package.json` + `web/pnpm-lock.yaml`.
 
 **Actualizar:** cambiar el tag en un PR contra `test` → deploy a test y checks → PR `test` → `main`
 (prod). Si una imagen aparece en varios lugares (pgvector), cambiarla en todos en el mismo PR:
@@ -284,8 +308,10 @@ prod, test, dev, restore y tests usan la misma.
 ## CI/CD (GitHub Actions)
 
 ```
-.github/workflows/ci.yml       tests del backend (pytest contra Postgres real con testcontainers)
-.github/workflows/deploy.yml   tests → build de la imagen → deploy + check al ambiente de la rama
+.github/workflows/ci.yml       backend-tests (pytest contra Postgres real) + web (lint, tipos,
+                               vitest, build y cliente OpenAPI al día)
+.github/workflows/deploy.yml   ci → build de las dos imágenes → deploy + check al ambiente de la rama
+.github/workflows/e2e.yml      e2e de la console (Playwright contra compose.dev.yml), en PRs y a mano
 scripts/install-ci-key.sh      autoriza la clave pública del CI en el droplet de un ambiente
 ```
 
@@ -302,15 +328,15 @@ feature/x ──PR──▶ test ──PR──▶ main
 3. PR de `test` a `main`: corre `ci`. Al mergear, `deploy` deploya en **prod**.
    El tag de la imagen es el sha del commit: con *merge commit*, `main` tiene un sha nuevo y se
    construye otra imagen desde el mismo código. Si `main` queda en el mismo sha que `test`
-   (fast-forward), `build-backend.sh` ve que la imagen ya existe y prod recibe exactamente la
-   imagen probada en test.
+   (fast-forward), `build-images.sh` ve que las imágenes ya existen y prod recibe exactamente las
+   imágenes probadas en test.
 
 ### Qué corre en cada evento
 
 | Evento | Workflow | Jobs |
 |---|---|---|
-| push a cualquier rama salvo `test`/`main` | `ci` | `backend-tests` |
-| PR a `test` o `main` | `ci` | `backend-tests` |
+| push a cualquier rama salvo `test`/`main` | `ci` | `backend-tests`, `web` |
+| PR a `test` o `main` | `ci`, `e2e` | `backend-tests`, `web`; `e2e` (no frena el deploy) |
 | push a `test` | `deploy` | `tests` → `build` → `deploy` (environment `test`) |
 | push a `main` | `deploy` | `tests` → `build` → `deploy` (environment `prod`) |
 
@@ -334,6 +360,12 @@ El build usa `GITHUB_TOKEN` (permiso `packages: write`). Como el paquete `deco-b
 desde la Mac, hay que darle acceso al repo una vez: GHCR → paquete `deco-backend` → *Package settings*
 → *Manage Actions access* → agregar `nybblex/deco-app` con rol **Write**. El `LABEL
 org.opencontainers.image.source` del Dockerfile vincula el paquete con el repo.
+
+`deco-web` (la console): si el paquete lo crea el workflow `deploy` (primer merge a `test`), queda
+vinculado al repo con acceso de escritura y no hay que hacer nada. Si se sube antes desde la Mac
+(`build-images.sh`), hay que darle el mismo acceso (*Manage Actions access* → `nybblex/deco-app`,
+**Write**) antes del primer deploy por CI. En los dos casos, los droplets lo bajan con el mismo
+`GHCR_PULL_TOKEN` que `deco-backend`.
 
 En CI no hay Terraform ni `.env`: el HOST sale de `DECO_HOST` y el `.env` es el que ya está en el
 droplet (si falta, `push-deco.sh` corta con un mensaje).

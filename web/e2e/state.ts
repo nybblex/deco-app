@@ -1,0 +1,22 @@
+import { readFileSync } from "node:fs";
+
+import { STATE_FILE } from "./global-setup";
+
+export interface E2EState {
+  password: string;
+  superadmin: { email: string; name: string };
+  owner: { email: string; name: string };
+  tenants: { slug: string; name: string }[];
+}
+
+export const state = (): E2EState => JSON.parse(readFileSync(STATE_FILE, "utf8")) as E2EState;
+
+const catalog = (locale: "es" | "en"): Record<string, string> =>
+  JSON.parse(readFileSync(new URL(`../src/locales/${locale}.json`, import.meta.url), "utf8")) as Record<
+    string,
+    string
+  >;
+
+/** Textos de los catálogos de la console (los tests no repiten los textos). */
+export const es = catalog("es");
+export const en = catalog("en");
