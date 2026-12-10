@@ -8,6 +8,8 @@ Commands:
     create-tenant --slug S --name N --owner-email E --owner-name N [--timezone TZ] [--locale es|en]
                   [--country SV]
     reset-link --email E        password reset link (24 h, single use): last-resort recovery
+    seed-demo-catalog --tenant S [--force]
+                                sample catalog (idempotent); refuses unless the tenant is `demo`
 """
 
 import argparse
@@ -18,6 +20,7 @@ import sys
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import DomainError
+from app.modules.catalog.seed_demo import SeedRefused, seed_demo_catalog
 from app.modules.platform import accounts, service
 
 
@@ -58,6 +61,16 @@ async def _reset_link(args: argparse.Namespace) -> None:
     print(link)
 
 
+async def _seed_demo_catalog(args: argparse.Namespace) -> None:
+    created = await seed_demo_catalog(args.tenant, force=args.force)
+    tenant = created.pop("tenant")
+    if any(created.values()):
+        summary = ", ".join(f"{n} {what}" for what, n in created.items())
+        print(f"Seeded demo catalog for tenant {tenant}: created {summary}")
+    else:
+        print(f"Demo catalog for tenant {tenant} is already complete: nothing to do")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Deco admin CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -81,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("reset-link", help="print a single-use password reset link for a user")
     p.add_argument("--email", required=True)
     p.set_defaults(func=_reset_link)
+
+    p = sub.add_parser("seed-demo-catalog", help="create a sample catalog (idempotent)")
+    p.add_argument("--tenant", required=True, help="tenant slug")
+    p.add_argument("--force", action="store_true", help="allow a tenant other than `demo`")
+    p.set_defaults(func=_seed_demo_catalog)
     return parser
 
 
@@ -97,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
         asyncio.run(_run(args))
     except DomainError as exc:
         print(f"error: {exc} [{exc.code}]", file=sys.stderr)
+        return 1
+    except SeedRefused as exc:
+        print(f"error: tenant {exc} is not `demo`; pass --force to seed it anyway", file=sys.stderr)
         return 1
     return 0
 
