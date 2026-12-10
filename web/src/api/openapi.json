@@ -428,9 +428,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Update Tenant Api Tenants  Slug  Patch"
+                  "$ref": "#/components/schemas/TenantOut"
                 }
               }
             }
@@ -493,9 +491,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response List Members Api Tenants  Slug  Members Get"
+                  "$ref": "#/components/schemas/MembersPage"
                 }
               }
             }
@@ -545,9 +541,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Invite Api Tenants  Slug  Invitations Post"
+                  "$ref": "#/components/schemas/InvitationLinkOut"
                 }
               }
             }
@@ -597,9 +591,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Resend Invitation Api Tenants  Slug  Invitations  Invitation Id  Resend Post"
+                  "$ref": "#/components/schemas/InvitationLinkOut"
                 }
               }
             }
@@ -702,9 +694,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Update Member Api Tenants  Slug  Members  Membership Id  Patch"
+                  "$ref": "#/components/schemas/MemberOut"
                 }
               }
             }
@@ -767,9 +757,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response List Audit Api Tenants  Slug  Audit Get"
+                  "$ref": "#/components/schemas/AuditPage"
                 }
               }
             }
@@ -894,9 +882,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Create Tenant Api Admin Tenants Post"
+                  "$ref": "#/components/schemas/TenantCreatedOut"
                 }
               }
             }
@@ -937,9 +923,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Get Tenant Api Admin Tenants  Tenant Id  Get"
+                  "$ref": "#/components/schemas/AdminTenantDetail"
                 }
               }
             }
@@ -988,9 +972,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Update Tenant Api Admin Tenants  Tenant Id  Patch"
+                  "$ref": "#/components/schemas/AdminTenantBase"
                 }
               }
             }
@@ -1080,9 +1062,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Suspend Tenant Api Admin Tenants  Tenant Id  Suspend Post"
+                  "$ref": "#/components/schemas/AdminTenantBase"
                 }
               }
             }
@@ -1123,9 +1103,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Reactivate Tenant Api Admin Tenants  Tenant Id  Reactivate Post"
+                  "$ref": "#/components/schemas/AdminTenantBase"
                 }
               }
             }
@@ -1230,9 +1208,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response List Users Api Admin Users Get"
+                  "$ref": "#/components/schemas/AdminUserPage"
                 }
               }
             }
@@ -1271,9 +1247,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Create Broker Api Admin Users Brokers Post"
+                  "$ref": "#/components/schemas/BrokerOut"
                 }
               }
             }
@@ -1324,9 +1298,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Set Broker Tenants Api Admin Users  User Id  Broker Tenants Put"
+                  "$ref": "#/components/schemas/BrokerOut"
                 }
               }
             }
@@ -1367,9 +1339,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Reset Link Api Admin Users  User Id  Reset Link Post"
+                  "$ref": "#/components/schemas/OneTimeLinkOut"
                 }
               }
             }
@@ -1388,6 +1358,46 @@
       }
     },
     "/api/admin/users/{user_id}": {
+      "get": {
+        "tags": ["admin"],
+        "summary": "Get User",
+        "description": "Ficha: datos y accesos (negocios y rol en cada uno).",
+        "operationId": "get_user_api_admin_users__user_id__get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": ["admin"],
         "summary": "Update User",
@@ -1420,9 +1430,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Update User Api Admin Users  User Id  Patch"
+                  "$ref": "#/components/schemas/AdminUserOut"
                 }
               }
             }
@@ -1473,9 +1481,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Set Platform Role Api Admin Users  User Id  Platform Role Patch"
+                  "$ref": "#/components/schemas/AdminUserOut"
                 }
               }
             }
@@ -1514,9 +1520,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Create Platform User Api Admin Users Platform Post"
+                  "$ref": "#/components/schemas/PlatformUserCreatedOut"
                 }
               }
             }
@@ -1570,9 +1574,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Platform Audit Api Admin Audit Get"
+                  "$ref": "#/components/schemas/PlatformAuditPage"
                 }
               }
             }
@@ -1654,6 +1656,158 @@
         "required": ["password"],
         "title": "AccountTokenUseIn"
       },
+      "AdminTenantBase": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "default_locale": {
+            "type": "string",
+            "title": "Default Locale"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status",
+          "timezone",
+          "default_locale",
+          "currency",
+          "country",
+          "created_at"
+        ],
+        "title": "AdminTenantBase"
+      },
+      "AdminTenantDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "default_locale": {
+            "type": "string",
+            "title": "Default Locale"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "active_members": {
+            "type": "integer",
+            "title": "Active Members"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/TenantPersonOut"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "brokers": {
+            "items": {
+              "$ref": "#/components/schemas/TenantPersonOut"
+            },
+            "type": "array",
+            "title": "Brokers"
+          },
+          "members_by_role": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Members By Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "status",
+          "timezone",
+          "default_locale",
+          "currency",
+          "country",
+          "created_at",
+          "active_members",
+          "last_activity_at",
+          "owners",
+          "brokers",
+          "members_by_role"
+        ],
+        "title": "AdminTenantDetail"
+      },
       "AdminTenantOut": {
         "properties": {
           "id": {
@@ -1684,6 +1838,10 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country"
           },
           "created_at": {
             "type": "string",
@@ -1716,6 +1874,7 @@
           "timezone",
           "default_locale",
           "currency",
+          "country",
           "created_at",
           "active_members",
           "last_activity_at"
@@ -1748,6 +1907,314 @@
         "required": ["items", "total", "limit", "offset"],
         "title": "AdminTenantPage"
       },
+      "AdminUserDetail": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/UserMembershipOut"
+            },
+            "type": "array",
+            "title": "Memberships"
+          }
+        },
+        "type": "object",
+        "required": ["user", "memberships"],
+        "title": "AdminUserDetail"
+      },
+      "AdminUserListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "platform_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "locale": {
+            "type": "string",
+            "title": "Locale"
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "access": {
+            "$ref": "#/components/schemas/UserAccessOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "platform_role",
+          "status",
+          "locale",
+          "has_password",
+          "last_login_at",
+          "created_at",
+          "access"
+        ],
+        "title": "AdminUserListItem"
+      },
+      "AdminUserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "platform_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "locale": {
+            "type": "string",
+            "title": "Locale"
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "platform_role",
+          "status",
+          "locale",
+          "has_password",
+          "last_login_at",
+          "created_at"
+        ],
+        "title": "AdminUserOut"
+      },
+      "AdminUserPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserListItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": ["items", "total", "limit", "offset"],
+        "title": "AdminUserPage"
+      },
+      "AuditActorOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "email"],
+        "title": "AuditActorOut"
+      },
+      "AuditItemOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "entity": {
+            "type": "string",
+            "title": "Entity"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actor_platform_role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Platform Role"
+          },
+          "via_platform_role": {
+            "type": "boolean",
+            "title": "Via Platform Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "entity",
+          "entity_id",
+          "data",
+          "created_at",
+          "actor",
+          "actor_platform_role",
+          "via_platform_role"
+        ],
+        "title": "AuditItemOut"
+      },
+      "AuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": ["items", "total", "limit", "offset"],
+        "title": "AuditPage"
+      },
       "BrokerCreateIn": {
         "properties": {
           "email": {
@@ -1774,6 +2241,66 @@
         "type": "object",
         "required": ["email", "name", "tenant_ids"],
         "title": "BrokerCreateIn"
+      },
+      "BrokerOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          },
+          "tenants": {
+            "items": {
+              "$ref": "#/components/schemas/BrokerTenantOut"
+            },
+            "type": "array",
+            "title": "Tenants"
+          },
+          "activation_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Link"
+          },
+          "activation_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Expires At"
+          }
+        },
+        "type": "object",
+        "required": ["user", "tenants", "activation_link", "activation_expires_at"],
+        "title": "BrokerOut"
+      },
+      "BrokerTenantOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": ["id", "slug", "name"],
+        "title": "BrokerTenantOut"
       },
       "BrokerTenantsIn": {
         "properties": {
@@ -1803,6 +2330,20 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InvitationLinkOut": {
+        "properties": {
+          "invitation": {
+            "$ref": "#/components/schemas/PendingInvitationOut"
+          },
+          "link": {
+            "type": "string",
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": ["invitation", "link"],
+        "title": "InvitationLinkOut"
       },
       "InvitationOut": {
         "properties": {
@@ -1981,6 +2522,44 @@
         "required": ["id", "email", "name", "locale", "platform_role"],
         "title": "MeUserOut"
       },
+      "MemberOut": {
+        "properties": {
+          "membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membership Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": ["membership_id", "user_id", "name", "email", "role", "status", "created_at"],
+        "title": "MemberOut"
+      },
       "MemberPatchIn": {
         "properties": {
           "role": {
@@ -2011,6 +2590,55 @@
         "type": "object",
         "title": "MemberPatchIn"
       },
+      "MembersPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "invitations": {
+            "items": {
+              "$ref": "#/components/schemas/PendingInvitationOut"
+            },
+            "type": "array",
+            "title": "Invitations"
+          }
+        },
+        "type": "object",
+        "required": ["items", "total", "limit", "offset", "invitations"],
+        "title": "MembersPage"
+      },
+      "OneTimeLinkOut": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "title": "Link"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": ["link", "expires_at"],
+        "title": "OneTimeLinkOut"
+      },
       "PasswordIn": {
         "properties": {
           "current_password": {
@@ -2027,6 +2655,112 @@
         "type": "object",
         "required": ["current_password", "new_password"],
         "title": "PasswordIn"
+      },
+      "PendingInvitationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": ["id", "email", "role", "expires_at", "created_at"],
+        "title": "PendingInvitationOut"
+      },
+      "PlatformAuditItemOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "entity": {
+            "type": "string",
+            "title": "Entity"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Data"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": ["id", "action", "entity", "entity_id", "data", "created_at", "actor"],
+        "title": "PlatformAuditItemOut"
+      },
+      "PlatformAuditPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformAuditItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": ["items", "total", "limit", "offset"],
+        "title": "PlatformAuditPage"
       },
       "PlatformRoleIn": {
         "properties": {
@@ -2046,6 +2780,25 @@
         "type": "object",
         "required": ["platform_role"],
         "title": "PlatformRoleIn"
+      },
+      "PlatformUserCreatedOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminUserOut"
+          },
+          "activation_link": {
+            "type": "string",
+            "title": "Activation Link"
+          },
+          "activation_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Activation Expires At"
+          }
+        },
+        "type": "object",
+        "required": ["user", "activation_link", "activation_expires_at"],
+        "title": "PlatformUserCreatedOut"
       },
       "PlatformUserIn": {
         "properties": {
@@ -2093,6 +2846,12 @@
             "title": "Default Locale",
             "default": "es"
           },
+          "country": {
+            "type": "string",
+            "maxLength": 2,
+            "title": "Country",
+            "default": "SV"
+          },
           "owner_email": {
             "type": "string",
             "maxLength": 320,
@@ -2107,6 +2866,30 @@
         "type": "object",
         "required": ["slug", "name", "owner_email", "owner_name"],
         "title": "TenantCreateIn"
+      },
+      "TenantCreatedOut": {
+        "properties": {
+          "tenant": {
+            "$ref": "#/components/schemas/AdminTenantDetail"
+          },
+          "owner_invitation_link": {
+            "type": "string",
+            "title": "Owner Invitation Link"
+          },
+          "owner_invitation_expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Owner Invitation Expires At"
+          },
+          "invitation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Invitation Id"
+          }
+        },
+        "type": "object",
+        "required": ["tenant", "owner_invitation_link", "owner_invitation_expires_at", "invitation_id"],
+        "title": "TenantCreatedOut"
       },
       "TenantDeleteIn": {
         "properties": {
@@ -2147,6 +2930,10 @@
             "type": "string",
             "title": "Currency"
           },
+          "country": {
+            "type": "string",
+            "title": "Country"
+          },
           "role": {
             "type": "string",
             "title": "Role"
@@ -2164,10 +2951,12 @@
           "timezone",
           "default_locale",
           "currency",
+          "country",
           "role",
           "via_platform_role"
         ],
-        "title": "TenantOut"
+        "title": "TenantOut",
+        "description": "Negocio visto desde adentro (`/api/tenants/{slug}`), con el rol de quien pregunta."
       },
       "TenantPatchIn": {
         "properties": {
@@ -2206,10 +2995,106 @@
               }
             ],
             "title": "Default Locale"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
           }
         },
         "type": "object",
         "title": "TenantPatchIn"
+      },
+      "TenantPersonOut": {
+        "properties": {
+          "membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membership Id"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": ["membership_id", "user_id", "name", "email", "status"],
+        "title": "TenantPersonOut"
+      },
+      "UserAccessOut": {
+        "properties": {
+          "tenants": {
+            "type": "integer",
+            "title": "Tenants"
+          },
+          "roles": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Roles"
+          }
+        },
+        "type": "object",
+        "required": ["tenants", "roles"],
+        "title": "UserAccessOut"
+      },
+      "UserMembershipOut": {
+        "properties": {
+          "membership_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Membership Id"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Tenant Id"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "tenant_status": {
+            "type": "string",
+            "title": "Tenant Status"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": ["membership_id", "tenant_id", "slug", "name", "tenant_status", "role", "status"],
+        "title": "UserMembershipOut"
       },
       "UserPatchIn": {
         "properties": {

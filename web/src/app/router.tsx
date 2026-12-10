@@ -6,9 +6,14 @@
  *   /console/invite/$token                    InvitePage          (pública)
  *   /console/account/$token                   AccountPage         (pública)
  *   /console/                                 HomePage            (con sesión: selector o directo)
- *   /console/admin                            AdminPage           (solo roles de plataforma)
+ *   /console/admin                            AdminLayout         (solo roles de plataforma) → businesses
+ *   /console/admin/businesses[/$tenantId]     BusinessesPage, BusinessDetailPage
+ *   /console/admin/users[/$userId]            UsersPage, UserDetailPage
+ *   /console/admin/audit                      AuditPage           (solo superadmin)
  *   /console/$slug                            TenantShell > TenantHomePage
- *   /console/$slug/$section                   TenantShell > SectionPage
+ *   /console/$slug/team                       TenantShell > TeamPage      (MANAGE)
+ *   /console/$slug/settings                   TenantShell > SettingsPage  (OWNER_LEVEL)
+ *   /console/$slug/$section                   TenantShell > SectionPage   (las que llegan después)
  */
 import type { QueryClient } from "@tanstack/react-query";
 import {
@@ -22,7 +27,12 @@ import {
 
 import { isPlatformRole, meQuery } from "@/api/queries";
 import { ErrorPage } from "@/components/ErrorPage";
-import { AdminPage } from "@/features/admin/AdminPage";
+import { AdminLayout } from "@/features/admin/AdminLayout";
+import { AuditPage } from "@/features/admin/AuditPage";
+import { BusinessDetailPage } from "@/features/admin/BusinessDetailPage";
+import { BusinessesPage } from "@/features/admin/BusinessesPage";
+import { UserDetailPage } from "@/features/admin/UserDetailPage";
+import { UsersPage } from "@/features/admin/UsersPage";
 import { AccountPage } from "@/features/auth/AccountPage";
 import { InvitePage } from "@/features/auth/InvitePage";
 import { LoginPage } from "@/features/auth/LoginPage";
@@ -32,6 +42,8 @@ import { HomePage } from "@/features/tenants/HomePage";
 import { SectionPage } from "@/features/tenants/SectionPage";
 import { TenantHomePage } from "@/features/tenants/TenantHomePage";
 import { TenantShell } from "@/features/tenants/TenantShell";
+import { SettingsPage } from "@/features/settings/SettingsPage";
+import { TeamPage } from "@/features/team/TeamPage";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -117,7 +129,48 @@ export const adminRoute = createRoute({
   beforeLoad: ({ context }) => {
     if (!isPlatformRole(context.me)) throw redirect({ to: "/" });
   },
-  component: AdminPage,
+  component: AdminLayout,
+});
+
+const adminIndexRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/",
+  beforeLoad: () => {
+    throw redirect({ to: "/admin/businesses" });
+  },
+});
+
+export const businessesRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "businesses",
+  component: BusinessesPage,
+});
+
+export const businessDetailRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "businesses/$tenantId",
+  component: BusinessDetailPage,
+});
+
+export const usersRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "users",
+  component: UsersPage,
+});
+
+export const userDetailRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "users/$userId",
+  component: UserDetailPage,
+});
+
+export const auditRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "audit",
+  beforeLoad: ({ context }) => {
+    if (context.me.user.platform_role !== "superadmin") throw redirect({ to: "/admin/businesses" });
+  },
+  component: AuditPage,
 });
 
 export const tenantRoute = createRoute({
@@ -132,6 +185,18 @@ export const tenantHomeRoute = createRoute({
   component: TenantHomePage,
 });
 
+export const teamRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "team",
+  component: TeamPage,
+});
+
+export const settingsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "settings",
+  component: SettingsPage,
+});
+
 export const sectionRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "$section",
@@ -142,7 +207,18 @@ const routeTree = rootRoute.addChildren([
   loginRoute,
   inviteRoute,
   accountRoute,
-  appRoute.addChildren([homeRoute, adminRoute, tenantRoute.addChildren([tenantHomeRoute, sectionRoute])]),
+  appRoute.addChildren([
+    homeRoute,
+    adminRoute.addChildren([
+      adminIndexRoute,
+      businessesRoute,
+      businessDetailRoute,
+      usersRoute,
+      userDetailRoute,
+      auditRoute,
+    ]),
+    tenantRoute.addChildren([tenantHomeRoute, teamRoute, settingsRoute, sectionRoute]),
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

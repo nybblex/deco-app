@@ -10,11 +10,14 @@ src/
   app/            App, router (rutas + guardas) y QueryClient (sesión vencida → login)
   api/            cliente tipado: openapi.json + schema.d.ts (generados) y client.ts/queries.ts
   features/       pantallas: auth (login, invitación, cuenta, contraseña), tenants (selector,
-                  shell, inicio), shell (selector de negocio, menú de usuario, navegación), admin
+                  shell, inicio), shell (selector de negocio, menú de usuario, navegación),
+                  team (equipo), settings (configuración y actividad), admin (negocios, usuarios,
+                  auditoría)
   components/     componentes compartidos; ui/ = shadcn/ui (Button, Dialog, Command...)
   i18n/ locales/  react-i18next + catálogos es/en (claves planas con namespace)
   theme/          tokens.json (theme "Rosé") → variables CSS; Tailwind las lee en index.css
-  lib/            formato con Intl, contraseñas, utilidades
+  lib/            formato con Intl (locale idioma-país del negocio), países, zonas horarias,
+                  permisos (espejo del backend), slugs, validaciones
   test/           msw (backend falso) y helpers de Testing Library
 e2e/              Playwright contra el stack local
 ```
@@ -75,8 +78,14 @@ Después de cambiar un endpoint del backend: `pnpm api:gen` y commitear `src/api
   (el test exige AA).
 - **Mobile-first:** objetivos táctiles ≥ 44 px (`min-h-11`), la navegación en un menú en el
   celular y nada que dependa de hover.
-- **Fechas, números y moneda:** `src/lib/format.ts` (Intl con el idioma del usuario y la zona del
-  negocio).
+- **Fechas, números y moneda:** `src/lib/format.ts` con el `FormatContext` de
+  `useTenantFormat(tenant)` (dentro de un negocio: `es-SV`, zona del negocio) o `useAdminFormat()`
+  (admin: idioma del usuario, zona del navegador).
+- **Permisos en la UI:** `src/lib/permissions.ts` replica los grupos y reglas del backend para
+  ocultar lo que no se puede hacer. El backend decide igual: si responde 403 o 409, se muestra su
+  `message`.
+- **Links de un solo uso** (invitación, activación, reset): siempre con `OneTimeLinkDialog`. Al
+  cerrarlo, el link se descarta.
 
 ## e2e (Playwright)
 

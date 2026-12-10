@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useMe } from "@/features/session/useMe";
 import { SideNav } from "@/features/shell/SideNav";
-import { TenantSwitcher } from "@/features/shell/TenantSwitcher";
+import { TenantName, TenantSwitcher } from "@/features/shell/TenantSwitcher";
 import { UserMenu } from "@/features/shell/UserMenu";
 
 import { NotFoundPage } from "./NotFoundPage";
@@ -28,6 +28,9 @@ export function TenantShell() {
 
   if (tenant.isError && isApiError(tenant.error, UI_ERROR_CODES.tenantNotFound)) return <NotFoundPage />;
   const showAdmin = isPlatformRole(me);
+  // Sin rol de plataforma y con un solo negocio no hay a dónde cambiar: el nombre, sin desplegable.
+  const singleTenant = !showAdmin && me.tenants.length <= 1;
+  const role = tenant.data?.role;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -44,13 +47,19 @@ export function TenantShell() {
         <Link to="/" className="hidden rounded-sm px-1 sm:block" aria-label={t("nav.selector")}>
           <Brand />
         </Link>
-        {tenant.data ? <TenantSwitcher current={tenant.data} /> : null}
+        {tenant.data ? (
+          singleTenant ? (
+            <TenantName name={tenant.data.name} />
+          ) : (
+            <TenantSwitcher current={tenant.data} />
+          )
+        ) : null}
         <div className="flex-1" />
         <UserMenu role={tenant.data?.role} viaPlatformRole={tenant.data?.via_platform_role} />
       </header>
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 border-r border-border bg-surface p-3 md:block">
-          <SideNav slug={slug} showAdmin={showAdmin} />
+          <SideNav slug={slug} role={role} showAdmin={showAdmin} />
         </aside>
         <main className="min-w-0 flex-1 p-4 sm:p-6">
           {tenant.isPending ? (
@@ -65,7 +74,7 @@ export function TenantShell() {
       <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
         <DialogContent side="left" closeLabel={t("common.close")}>
           <DialogTitle className="mb-4">{tenant.data?.name ?? t("nav.label")}</DialogTitle>
-          <SideNav slug={slug} showAdmin={showAdmin} onNavigate={() => setMenuOpen(false)} />
+          <SideNav slug={slug} role={role} showAdmin={showAdmin} onNavigate={() => setMenuOpen(false)} />
         </DialogContent>
       </Dialog>
     </div>

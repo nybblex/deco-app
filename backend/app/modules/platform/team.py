@@ -234,12 +234,14 @@ async def update_member(
 # ---------------------------------------------------------------- negocio y audit
 
 
-async def update_tenant(ctx: TenantContext, name: str | None, timezone: str | None, default_locale: str | None):
+async def update_tenant(
+    ctx: TenantContext, name: str | None, timezone: str | None, default_locale: str | None, country: str | None,
+):
     async with ctx.session() as s:
         t = await service.update_tenant(
             s, ctx.tenant.id, actor_user_id=ctx.user.id,
             actor_platform_role=ctx.role if ctx.via_platform_role else None,
-            name=name, timezone=timezone, default_locale=default_locale,
+            name=name, timezone=timezone, default_locale=default_locale, country=country,
         )
         return service.TenantInfo.of(t)
 

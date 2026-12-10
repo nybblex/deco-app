@@ -365,9 +365,9 @@ async def accept_invitation(
                 raise DomainError("auth.password_required", status_code=400)
             password_hash = hash_password(service.validate_password(password))
             if user is None:
-                if name is None:
-                    raise DomainError("platform.name_required")
-                user = User(email=info.email, name=service.validate_name(name), password_hash=password_hash)
+                # El nombre es opcional (la pantalla lo dice): sin nombre, la parte local del email.
+                display = service.validate_name(name) if name and name.strip() else info.email.split("@")[0]
+                user = User(email=info.email, name=display, password_hash=password_hash)
                 s.add(user)
             else:
                 user.password_hash = password_hash

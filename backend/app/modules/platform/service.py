@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
+from app.core.countries import COUNTRY_CODES
 from app.core.db import platform_session, set_context
 from app.core.errors import DomainError
 from app.core.i18n import SUPPORTED_LOCALES
@@ -39,6 +40,7 @@ MEMBERSHIP_ROLES = ("broker", "owner", "manager", "seller", "logistics")
 
 DEFAULT_TIMEZONE = "America/El_Salvador"
 DEFAULT_LOCALE = "es"
+DEFAULT_COUNTRY = "SV"
 PASSWORD_MIN_LENGTH = 12
 INVITE_TTL = timedelta(days=7)
 
@@ -67,6 +69,7 @@ class CreatedTenant:
     owner_user_id: UUID
     invitation_id: UUID
     invite_token: str  # en texto plano: se devuelve UNA vez y en la base queda solo el hash
+    invite_expires_at: datetime
 
 
 # ------------------------------------------------------------------ validaciones
@@ -98,6 +101,14 @@ def validate_locale(locale: str) -> str:
     value = (locale or "").strip().lower()
     if value not in SUPPORTED_LOCALES:
         raise DomainError("platform.locale_invalid", {"locale": value, "supported": ", ".join(SUPPORTED_LOCALES)})
+    return value
+
+
+def validate_country(country: str) -> str:
+    """ISO 3166-1 alpha-2, normalizado a mayúsculas (sv → SV)."""
+    value = (country or "").strip().upper()
+    if value not in COUNTRY_CODES:
+        raise DomainError("platform.country_invalid", {"country": value})
     return value
 
 
@@ -155,6 +166,7 @@ async def create_tenant(
     owner_name: str,
     created_by: UUID | None,
     locale: str = DEFAULT_LOCALE,
+    country: str = DEFAULT_COUNTRY,
 ) -> CreatedTenant:
     """Crea el tenant, el usuario owner (si no existe), su membresía `owner` en estado
     `invited` y la invitación. Audita `tenant.created`.
@@ -166,6 +178,7 @@ async def create_tenant(
     name = validate_name(name)
     timezone = validate_timezone(timezone)
     locale = validate_locale(locale)
+    country = validate_country(country)
     owner_email = validate_email(owner_email)
     owner_name = validate_name(owner_name)
     token = new_token()
@@ -178,7 +191,7 @@ async def create_tenant(
             if created_by is not None:
                 actor_role = await s.scalar(select(User.platform_role).where(User.id == created_by))
 
-            tenant = Tenant(slug=slug, name=name, timezone=timezone, default_locale=locale)
+            tenant = Tenant(slug=slug, name=name, timezone=timezone, default_locale=locale, country=country)
             s.add(tenant)
             owner = await s.scalar(select(User).where(User.email == owner_email))
             if owner is None:
@@ -214,7 +227,7 @@ async def create_tenant(
                 action="tenant.created", entity="tenant", entity_id=str(tenant.id), actor_user_id=created_by,
                 data={"slug": slug, "name": name, "owner_email": owner_email},
             ))
-            result = CreatedTenant(tenant.id, owner.id, invitation.id, token)
+            result = CreatedTenant(tenant.id, owner.id, invitation.id, token, invitation.expires_at)
     except IntegrityError as exc:
         if "tenants_slug_key" in str(exc.orig):  # carrera con otro alta del mismo slug
             raise DomainError("platform.slug_taken", {"slug": slug}, status_code=409) from exc
@@ -318,11 +331,14 @@ class TenantInfo:
     timezone: str
     default_locale: str
     currency: str
+    country: str
     created_at: datetime
 
     @classmethod
     def of(cls, t: Tenant) -> "TenantInfo":
-        return cls(t.id, t.slug, t.name, t.status, t.timezone, t.default_locale, t.currency, t.created_at)
+        return cls(
+            t.id, t.slug, t.name, t.status, t.timezone, t.default_locale, t.currency, t.country, t.created_at,
+        )
 
 
 async def get_tenant_by_slug(slug: str) -> TenantInfo | None:
@@ -387,8 +403,9 @@ async def update_tenant(
     name: str | None = None,
     timezone: str | None = None,
     default_locale: str | None = None,
+    country: str | None = None,
 ) -> Tenant:
-    """Edita nombre, zona horaria e idioma (con las validaciones de siempre) y audita
+    """Edita nombre, zona horaria, idioma y país (con las validaciones de siempre) y audita
     `tenant.updated` en el tenant. `s` tiene que tener app.tenant_id = tenant_id."""
     changes: dict[str, str] = {}
     if name is not None:
@@ -397,6 +414,8 @@ async def update_tenant(
         changes["timezone"] = validate_timezone(timezone)
     if default_locale is not None:
         changes["default_locale"] = validate_locale(default_locale)
+    if country is not None:
+        changes["country"] = validate_country(country)
     tenant = await s.get(Tenant, tenant_id)
     if tenant is None or tenant.deleted_at is not None:
         raise DomainError("platform.tenant_not_found", {"slug": str(tenant_id)}, status_code=404)

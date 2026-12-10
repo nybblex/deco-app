@@ -12,7 +12,8 @@ de la autorización de todo lo demás.
   plataforma) y account tokens (activar cuenta y resetear contraseña sin mails).
 - **Entrega 4a**: la console web (`web/`): base, login, invitaciones, cuentas, selector de
   negocio, shell del negocio, i18n, theme y deploy. Ver "Console".
-- **Pendiente (4b)**: pantallas de administración y de equipo en la console.
+- **Entrega 4b**: en la console, Admin (Negocios, Usuarios, Auditoría), Equipo y Configuración
+  del negocio, y el país del negocio (migración 0004) para el formato por región.
 
 Código:
 - `backend/app/modules/platform/`:
@@ -83,6 +84,7 @@ como `owner` dentro del tenant, y lo técnico y lo peligroso queda solo para `su
 | timezone | text | default `America/El_Salvador`; se valida en el servicio con `zoneinfo` |
 | default_locale | text | default `es`; CHECK `es` \| `en` |
 | currency | char(3) | default `USD`; CHECK `^[A-Z]{3}$` |
+| country | char(2) | (0004) ISO 3166-1 alpha-2, default `SV`; CHECK `^[A-Z]{2}$`; que el código exista lo valida el servicio (`platform.country_invalid`, lista en `app/core/countries.py`) |
 | created_at, updated_at, deleted_at | timestamptz | `deleted_at` = baja lógica |
 
 Slugs reservados (no pueden ser tenants porque chocan con subdominios o rutas): `test`, `www`, `api`,
@@ -214,21 +216,81 @@ probarla: `web/README.md`.
 - **Barra superior:**
   - Selector de negocio: un combobox con búsqueda por nombre o slug. Para roles de plataforma
     busca en `/api/admin/tenants?q=`; para el resto, filtra los negocios de `/me`. Cambiar de
-    negocio cambia el slug en la URL y conserva la sección (`/alfa/catalog` → `/beta/catalog`).
+    negocio cambia el slug en la URL y conserva la sección (`/alfa/team` → `/beta/team`).
+  - Con **un solo negocio y sin rol de plataforma**, en vez del combobox se muestra el nombre del
+    negocio como texto fijo: no hay a dónde cambiar.
   - Menú de usuario: nombre, rol en este negocio (y "vía rol de plataforma" si aplica), idioma,
     cambiar contraseña y cerrar sesión.
 - **Navegación lateral** (en el celular, un menú desplegable):
   - Inicio.
-  - Catálogo, Cotizaciones, Reservas, Equipo y Configuración, deshabilitados con "Próximamente"
-    (llegan en la 4b). Si se entra por URL a una de esas secciones, muestra un placeholder.
+  - Catálogo, Cotizaciones y Reservas, deshabilitados con "Próximamente". Si se entra por URL,
+    muestran un placeholder.
+  - **Equipo**, solo para `MANAGE`; **Configuración**, solo para `OWNER_LEVEL`. Si alguien sin el
+    rol entra por URL, ve "Sin acceso" (el backend igual responde 403).
   - **Admin**, solo para roles de plataforma.
+  - Todos los ítems con ícono de lucide, alineados (con `shrink-0`; sin eso, con rótulo largo y
+    "Próximamente", el ícono se achicaba a 0).
 - **Inicio del negocio:** nombre, slug, zona horaria (con la hora local del negocio), moneda (con su
-  nombre y un ejemplo con `Intl`), idioma del negocio y el rol del usuario.
+  nombre y un ejemplo con `Intl`), país, idioma del negocio y el rol del usuario.
+- **Equipo** (`/{slug}/team`):
+  - **Miembros:** nombre, email, rol y estado. El rol se cambia con un select limitado a lo que el
+    usuario puede asignar: OWNER_LEVEL, cualquiera de owner/manager/seller/logistics; un manager,
+    solo seller ↔ logistics. Habilitar o deshabilitar pide confirmación. Los brokers aparecen
+    identificados y sin acciones ("lo gestiona la plataforma").
+  - **Invitaciones pendientes:** email, rol y vencimiento; reenviar (abre el diálogo de link) y
+    revocar.
+  - **Invitar:** email y rol. Solo se ofrecen los roles que el usuario puede invitar: un manager no
+    ve `owner`, y nadie ve `broker`.
+- **Configuración** (`/{slug}/settings`):
+  - Datos del negocio: nombre, zona horaria (con buscador), idioma y país. Guardar muestra la
+    confirmación.
+  - Actividad: el audit del negocio, paginado, con actor y "vía rol de plataforma".
 - **Errores:**
   - Slug inexistente o sin acceso: pantalla 404 localizada con link al selector. El backend
     responde igual en los dos casos.
   - Sesión vencida en cualquier pantalla (cualquier `auth.not_authenticated`): al login, con
     `redirect` a la ruta actual.
+
+### Admin (`/console/admin/...`)
+
+Layout propio con el selector de negocio en la barra (elegir uno lleva a `/console/{slug}`) y, en
+la navegación, "Ir a un negocio", que abre ese mismo selector.
+
+- **Negocios** (`/admin/businesses`):
+  - Listado con búsqueda (con debounce), filtro por estado y paginado. Columnas: nombre + slug,
+    estado, miembros activos, última actividad (relativa, con la fecha absoluta en el tooltip) y
+    alta. En el celular, tarjetas.
+  - **Detalle** (`/admin/businesses/{id}`): datos con edición (nombre, zona horaria, idioma y país),
+    owners, miembros por rol, brokers (con link a su ficha) y "Abrir en la console".
+  - **Solo superadmin:** suspender o reactivar (con confirmación) y borrar (el diálogo exige
+    escribir el slug).
+  - **Nuevo negocio:** nombre, slug (sugerido desde el nombre, con validación en vivo igual a la
+    del backend), zona horaria, idioma, país y el email y nombre del owner. Al crearlo, abre el
+    diálogo de link con la invitación del owner.
+- **Usuarios** (`/admin/users`):
+  - Listado con búsqueda, filtros (rol de plataforma y estado) y paginado.
+  - **Ficha** (`/admin/users/{id}`, `GET /api/admin/users/{id}`): datos y accesos (negocios y rol en
+    cada uno, con link). Las acciones dependen de los permisos:
+    - Brokers: editar la cartera (multiselect con búsqueda).
+    - Link de reset.
+    - Habilitar o deshabilitar.
+    - Solo superadmin: cambiar el rol de plataforma.
+    - Las mismas reglas que el backend: nunca sobre uno mismo, y sobre usuarios de plataforma solo
+      superadmin.
+  - **Nuevo broker** (email, nombre y negocios) y, solo superadmin, **nuevo usuario de
+    plataforma**: abren el diálogo de link de activación.
+- **Auditoría** (`/admin/audit`, solo superadmin, también en el menú): la auditoría de plataforma
+  paginada, con fecha, actor, acción traducida por código (`audit.action.*`, y si no hay
+  traducción, el código), entidad y un detalle desplegable del `data`.
+
+### Link de un solo uso
+
+`OneTimeLinkDialog`, el mismo para invitaciones, activaciones y resets:
+- Muestra el link, un botón "Copiar" (con confirmación visual) y "Compartir" (`navigator.share`,
+  solo si existe, como en el celular).
+- Avisa que se muestra una sola vez y cuándo vence. Por eso las respuestas traen `expires_at`:
+  `owner_invitation_expires_at`, `activation_expires_at` y `{link, expires_at}` del reset.
+- Al cerrarlo, quien lo abrió tira el link: para verlo de nuevo hay que reenviar o regenerar.
 
 ### Rutas y estado
 
@@ -236,7 +298,7 @@ probarla: `web/README.md`.
   plugin ni archivo generado. Las guardas van en `beforeLoad`:
   - La ruta `app` (con sesión) carga `/me` o manda al login.
   - `/` redirige al único negocio.
-  - `/admin` exige rol de plataforma.
+  - `/admin` exige rol de plataforma, y `/admin/audit`, superadmin.
 - **TanStack Query** para los datos. `/me` es la sesión: con 401 devuelve `null`, no error.
 
 ### Cliente de la API
@@ -245,8 +307,9 @@ Tipado con `openapi-typescript` y `openapi-fetch` (`web/src/api/`). Se genera co
 corre `python -m app.export_openapi` en el backend (sin servidor ni base) y genera los tipos. El
 CI falla si el cliente commiteado no coincide con el backend (`pnpm api:check`).
 
-- Los endpoints que usa la console declaran modelos de respuesta (`MeOut`, `TenantOut`,
-  `InvitationOut`, `AccountTokenOut`, `AdminTenantPage`) para que los tipos sean útiles.
+- Todos los endpoints que usa la console declaran modelos de respuesta
+  (`app/modules/platform/schemas.py`, más `MeOut`, `InvitationOut` y `AccountTokenOut` en `api.py`),
+  para que los tipos sean útiles.
 - `credentials: "include"` siempre.
 - Errores: se muestra el `message` localizado del backend. Por `code`, el front solo decide lo que
   cambia la pantalla (`UI_ERROR_CODES`): `auth.not_authenticated` (al login),
@@ -262,8 +325,14 @@ CI falla si el cliente commiteado no coincide con el backend (`pnpm api:check`).
 - El idioma es el de `/me` (`user.locale`) si hay sesión; si no, el del navegador (es/en), y si no
   hay ninguno, `es`. Cambiarlo desde el menú de usuario hace `PATCH /api/auth/me` y la UI cambia al
   instante.
-- Fechas, números y moneda con `Intl` (`web/src/lib/format.ts`), en el idioma del usuario y la zona
-  horaria del negocio activo.
+- Fechas, números y moneda con `Intl` (`web/src/lib/format.ts`):
+  - **Dentro de un negocio**, el locale de formato es `{idioma del usuario}-{país del negocio}`
+    (`es-SV`, `en-SV`) y la zona horaria es la del negocio. Con `es-SV` y USD, 1234.5 se ve
+    `$1,234.50`: es lo que da Intl/CLDR (ICU 78), y hay un test. No hizo falta tocar
+    `currencyDisplay`. Ojo: con otros países la misma moneda puede verse distinta (`es-GT` →
+    `USD 1,234.50`), que es lo correcto para esa región.
+  - **En admin** (fuera de un negocio), el idioma del usuario y la zona del navegador, mostrando el
+    nombre de la zona (`GMT-6`) cuando puede confundir.
 
 ### Theme
 

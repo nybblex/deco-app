@@ -274,3 +274,16 @@ async def test_audit_del_negocio(app_db, neg, as_):
     assert (await (await as_("manager")).get("/api/tenants/alfa/audit")).status_code == 403
     # Solo el del negocio
     assert (await (await as_("owner-b")).get("/api/tenants/beta/audit")).json()["total"] == 0
+
+
+async def test_aceptar_sin_nombre_un_email_nuevo_usa_el_email(app_db, neg, as_, make_client):
+    """El nombre es opcional al aceptar: si el usuario no existía, queda la parte local del email."""
+    from platform_helpers import token_of
+
+    owner = await as_("owner")
+    inv = (await owner.post("/api/tenants/alfa/invitations", json={"email": "sin.nombre@new.test", "role": "seller"})).json()
+    anon = await make_client()
+    r = await anon.post(f"/api/auth/invitations/{token_of(inv['link'])}/accept", json={"password": PASSWORD})
+    assert r.status_code == 200, r.text
+    assert r.json()["user"]["name"] == "sin.nombre"
+    assert [t["slug"] for t in r.json()["tenants"]] == ["alfa"]

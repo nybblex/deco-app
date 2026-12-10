@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Check, ChevronsUpDown } from "lucide-react";
+import { Check, ChevronsUpDown, Store } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,13 +7,28 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { tenantPath } from "@/features/tenants/sections";
+import { cn } from "@/lib/utils";
 
 import { useTenantOptions } from "./useTenantOptions";
 
-/** Combobox de la barra superior. Cambiar de negocio cambia el slug y conserva la sección. */
-export function TenantSwitcher({ current }: { current: { slug: string; name: string } }) {
+/**
+ * Combobox de negocios de la barra superior. Dentro de un negocio cambia el slug y conserva la
+ * sección; en admin (sin `current`) lleva a /console/{slug}. `open`/`onOpenChange` opcionales
+ * para abrirlo desde otro lado ("Ir a un negocio").
+ */
+export function TenantSwitcher({
+  current,
+  open: openProp,
+  onOpenChange,
+}: {
+  current?: { slug: string; name: string };
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = (v: boolean) => (onOpenChange ? onOpenChange(v) : setOpenState(v));
   const [query, setQuery] = useState("");
   const { options, loading } = useTenantOptions(query);
   const navigate = useNavigate();
@@ -22,7 +37,7 @@ export function TenantSwitcher({ current }: { current: { slug: string; name: str
   const select = (slug: string) => {
     setOpen(false);
     setQuery("");
-    if (slug !== current.slug) void navigate({ to: tenantPath(slug, section) });
+    if (slug !== current?.slug) void navigate({ to: current ? tenantPath(slug, section) : `/${slug}` });
   };
 
   return (
@@ -35,7 +50,8 @@ export function TenantSwitcher({ current }: { current: { slug: string; name: str
           aria-label={t("switcher.label")}
           className="max-w-[55vw] justify-between sm:max-w-72"
         >
-          <span className="truncate">{current.name}</span>
+          {current ? null : <Store aria-hidden />}
+          <span className="truncate">{current ? current.name : t("switcher.go_to_business")}</span>
           <ChevronsUpDown className="opacity-60" aria-hidden />
         </Button>
       </PopoverTrigger>
@@ -47,7 +63,10 @@ export function TenantSwitcher({ current }: { current: { slug: string; name: str
             {loading ? null : <CommandEmpty>{t("switcher.empty")}</CommandEmpty>}
             {options.map((o) => (
               <CommandItem key={o.slug} value={o.slug} onSelect={() => select(o.slug)}>
-                <Check className={o.slug === current.slug ? "opacity-100" : "opacity-0"} aria-hidden />
+                <Check
+                  className={cn("shrink-0", o.slug === current?.slug ? "opacity-100" : "opacity-0")}
+                  aria-hidden
+                />
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate">{o.name}</span>
                   <span className="truncate text-xs text-muted-foreground">{o.slug}</span>
@@ -58,5 +77,14 @@ export function TenantSwitcher({ current }: { current: { slug: string; name: str
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Nombre fijo del negocio (usuario de negocio con un solo negocio: no hay a dónde cambiar). */
+export function TenantName({ name }: { name: string }) {
+  return (
+    <span className="max-w-[55vw] truncate px-1 font-medium sm:max-w-72" data-testid="tenant-name">
+      {name}
+    </span>
   );
 }

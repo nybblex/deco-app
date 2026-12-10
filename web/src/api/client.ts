@@ -17,6 +17,15 @@ export type Tenant = Schemas["TenantOut"];
 export type Invitation = Schemas["InvitationOut"];
 export type AccountToken = Schemas["AccountTokenOut"];
 export type AdminTenantPage = Schemas["AdminTenantPage"];
+export type AdminTenant = Schemas["AdminTenantOut"];
+export type AdminTenantDetail = Schemas["AdminTenantDetail"];
+export type AdminUser = Schemas["AdminUserOut"];
+export type AdminUserListItem = Schemas["AdminUserListItem"];
+export type AdminUserDetail = Schemas["AdminUserDetail"];
+export type Member = Schemas["MemberOut"];
+export type PendingInvitation = Schemas["PendingInvitationOut"];
+export type AuditItem = Schemas["AuditItemOut"];
+export type PlatformAuditItem = Schemas["PlatformAuditItemOut"];
 
 export const api = createClient<paths>({
   // Absoluta para que también funcione fuera del navegador (tests en jsdom/node).

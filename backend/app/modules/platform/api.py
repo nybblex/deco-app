@@ -21,6 +21,7 @@ from app.modules.platform.deps import (
     TenantContext,
     require_tenant_roles,
 )
+from app.modules.platform.schemas import TenantOut
 
 # Límite de largo para no pasarle a argon2 cualquier cosa (y no es una contraseña real).
 MAX_PASSWORD = 1024
@@ -92,17 +93,6 @@ class AccountTokenOut(BaseModel):
     email: str
     name: str
     purpose: str  # activate | reset
-
-
-class TenantOut(BaseModel):
-    id: UUID
-    slug: str
-    name: str
-    timezone: str
-    default_locale: str
-    currency: str
-    role: str
-    via_platform_role: bool
 
 
 async def me_payload(user: AuthUser) -> dict[str, Any]:
@@ -203,6 +193,6 @@ async def get_tenant(ctx: Annotated[TenantContext, Depends(require_tenant_roles(
     t = ctx.tenant
     return {
         "id": str(t.id), "slug": t.slug, "name": t.name, "timezone": t.timezone,
-        "default_locale": t.default_locale, "currency": t.currency,
+        "default_locale": t.default_locale, "currency": t.currency, "country": t.country,
         "role": ctx.role, "via_platform_role": ctx.via_platform_role,
     }

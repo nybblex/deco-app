@@ -25,15 +25,23 @@ TOKEN_TTL = {"activate": timedelta(days=7), "reset": timedelta(hours=24)}
 
 
 @dataclass(frozen=True)
+class IssuedToken:
+    token: str  # en texto plano: se muestra UNA vez
+    expires_at: datetime
+
+
+@dataclass(frozen=True)
 class AccountTokenInfo:
     email: str
     name: str
     purpose: str
 
 
-async def issue_account_token(s: AsyncSession, user_id: UUID, purpose: str, created_by: UUID | None) -> str:
+async def issue_account_token(
+    s: AsyncSession, user_id: UUID, purpose: str, created_by: UUID | None
+) -> IssuedToken:
     """Crea un token (dentro de la transacción `s`) e invalida los pendientes del mismo usuario y
-    propósito. Devuelve el token plano: se muestra UNA vez."""
+    propósito. Devuelve el token plano (se muestra UNA vez) y cuándo vence."""
     if purpose not in TOKEN_TTL:
         raise ValueError(f"invalid purpose: {purpose}")
     now = datetime.now(UTC)
@@ -46,12 +54,13 @@ async def issue_account_token(s: AsyncSession, user_id: UUID, purpose: str, crea
         .values(expires_at=now)
     )
     token = new_token()
+    expires_at = now + TOKEN_TTL[purpose]
     s.add(UserToken(
         user_id=user_id, purpose=purpose, token_hash=token_hash(token), created_by=created_by,
-        expires_at=now + TOKEN_TTL[purpose],
+        expires_at=expires_at,
     ))
     await s.flush()
-    return token
+    return IssuedToken(token, expires_at)
 
 
 def _valid(token: str):
@@ -123,9 +132,9 @@ async def reset_link_for_email(email: str) -> str:
             raise DomainError("platform.user_not_found", status_code=404)
         if user.status != "active":
             raise DomainError("platform.user_disabled", status_code=409)
-        token = await issue_account_token(s, user.id, "reset", created_by=None)
+        issued = await issue_account_token(s, user.id, "reset", created_by=None)
         s.add(service.platform_audit_entry(
             action="user.reset_link_created", entity="user", entity_id=str(user.id),
             data={"email": user.email, "via": "cli"},
         ))
-    return service.account_link(token)
+    return service.account_link(issued.token)

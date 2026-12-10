@@ -5,7 +5,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 
-import type { AccountToken, Invitation, Me, Tenant } from "@/api/client";
+import type { AccountToken, Invitation, Me, Member, PendingInvitation, Tenant } from "@/api/client";
 
 interface FakeUser {
   password: string;
@@ -18,6 +18,9 @@ export const db = {
   tenants: new Map<string, Omit<Tenant, "role" | "via_platform_role">>(),
   invitations: new Map<string, Invitation>(),
   accountTokens: new Map<string, AccountToken>(),
+  /** Miembros e invitaciones pendientes por slug (GET /members). */
+  members: new Map<string, Member[]>(),
+  pendingInvitations: new Map<string, PendingInvitation[]>(),
   calls: [] as { method: string; path: string; body?: unknown }[],
 };
 
@@ -27,6 +30,8 @@ export function resetDb() {
   db.tenants.clear();
   db.invitations.clear();
   db.accountTokens.clear();
+  db.members.clear();
+  db.pendingInvitations.clear();
   db.calls.length = 0;
 }
 
@@ -51,8 +56,9 @@ export function addTenant(slug: string, name: string, extra: Partial<Tenant> = {
     timezone: "America/El_Salvador",
     default_locale: "es",
     currency: "USD",
+    country: "SV",
     ...extra,
-  });
+  } as Omit<Tenant, "role" | "via_platform_role">);
 }
 
 /** Usuario con acceso a `tenants` (slug → rol). Con platformRole, ve todos los negocios. */
@@ -190,6 +196,63 @@ export const handlers = [
     return HttpResponse.json(db.session);
   }),
 ];
+
+const iso = "2026-12-01T10:00:00Z";
+const adminTenant = (t: Omit<Tenant, "role" | "via_platform_role">) => ({
+  ...t,
+  status: "active",
+  created_at: iso,
+  active_members: 1,
+  last_activity_at: null,
+});
+
+handlers.push(
+  http.get("*/api/tenants/:slug/members", ({ params }) => {
+    const slug = String(params.slug);
+    const items = db.members.get(slug) ?? [];
+    return HttpResponse.json({
+      items,
+      total: items.length,
+      limit: 50,
+      offset: 0,
+      invitations: db.pendingInvitations.get(slug) ?? [],
+    });
+  }),
+  http.post("*/api/tenants/:slug/invitations", async ({ request }) => {
+    const { email, role } = (await request.json()) as { email: string; role: string };
+    return HttpResponse.json(
+      {
+        invitation: { id: "inv-1", email, role, expires_at: "2026-12-17T10:00:00Z", created_at: iso },
+        link: "http://localhost/console/invite/tok-nuevo",
+      },
+      { status: 201 },
+    );
+  }),
+  http.get("*/api/tenants/:slug/audit", () =>
+    HttpResponse.json({ items: [], total: 0, limit: 20, offset: 0 }),
+  ),
+  http.get("*/api/admin/tenants/:id", ({ params }) => {
+    const t = [...db.tenants.values()].find((x) => x.id === params.id);
+    if (!t) return apiError(404, "platform.tenant_not_found");
+    return HttpResponse.json({ ...adminTenant(t), owners: [], brokers: [], members_by_role: { owner: 1 } });
+  }),
+  http.get("*/api/admin/users", () => {
+    const items = [...db.users.values()].map((u) => ({
+      id: u.me.user.id,
+      email: u.me.user.email,
+      name: u.me.user.name,
+      platform_role: u.me.user.platform_role,
+      status: "active",
+      locale: u.me.user.locale,
+      has_password: true,
+      last_login_at: null,
+      created_at: iso,
+      access: { tenants: u.me.tenants.length, roles: {} },
+    }));
+    return HttpResponse.json({ items, total: items.length, limit: 25, offset: 0 });
+  }),
+  http.get("*/api/admin/audit", () => HttpResponse.json({ items: [], total: 0, limit: 25, offset: 0 })),
+);
 
 export const server = setupServer(...handlers);
 
