@@ -203,7 +203,8 @@ porque en Caddy `handle` se evalúa antes que `respond`.
 
 - `.env` de cada ambiente con: `POSTGRES_SUPERUSER_PASSWORD`, `APP_OWNER_PASSWORD`, `APP_RW_PASSWORD`,
   `APP_RO_PASSWORD`, `APP_ENV` (`prod`/`test`), `APP_DOMAIN`, `ACME_EMAIL`, `DO_DNS_TOKEN`,
-  `HATCHET_CLIENT_TOKEN`, `GHCR_USER`, `GHCR_PULL_TOKEN` (+ `BACKUP_*` solo en prod).
+  `HATCHET_CLIENT_TOKEN`, `GHCR_USER`, `GHCR_PULL_TOKEN`, `MEDIA_S3_*` (paso 9) (+ `BACKUP_*` solo
+  en prod).
 - `DO_DNS_TOKEN`: token de DO con escritura en DNS (Caddy pide los certificados por DNS-01).
 - `GHCR_PULL_TOKEN`: PAT con `read:packages` (los droplets solo bajan). El deploy hace
   `docker login ghcr.io` en el droplet con el token por stdin.
@@ -269,6 +270,51 @@ llenar la cola y consumir slots del worker. Caddy responde 404 a `/health/deep` 
 `deploy.sh` y `checks/deco-app.sh` desde adentro del contenedor api (`localhost:8000`). `/health`
 (base y migración) sí es público: lo usan el chequeo de deploy y el monitoreo.
 
+## Paso 9 — Fotos del catálogo (Spaces)
+
+```
+terraform/main/media.tf          bucket de test, CORS de los dos buckets, una key por ambiente
+scripts/write-media-env.sh       outputs de Terraform → MEDIA_S3_* en el .env local (sin mostrarlas)
+checks/media.sh                  bucket, CORS, preflight, la key escribe en su bucket y NO en el otro
+```
+
+| Ambiente | Bucket | Key de Spaces | CORS (PUT, GET, HEAD; `Content-Type`; expone `ETag`; 3600 s) |
+|---|---|---|---|
+| `prod` | `autoflex-deco-media` | `media-deco` | `https://deco.autoflex.app`, `https://*.deco.autoflex.app` |
+| `test` | `autoflex-deco-media-test` | `media-deco-test` | `https://test.deco.autoflex.app`, `https://*.test.deco.autoflex.app`, `http://localhost:5173` |
+
+Buckets privados (la API firma las URLs) y sin versionado. Cada key tiene grant `readwrite` solo
+sobre su bucket. Las grants de Spaces son por bucket, no por prefijo: por eso hay dos buckets.
+
+La app los lee de `MEDIA_S3_ENDPOINT`, `MEDIA_S3_REGION`, `MEDIA_S3_BUCKET`,
+`MEDIA_S3_ACCESS_KEY_ID` y `MEDIA_S3_SECRET_ACCESS_KEY` (api y worker; `deco/compose.yml`). Sin
+ellas, la api responde 503 al subir fotos y todo lo demás funciona.
+
+Orden (una vez; los pasos con secretos no imprimen nada):
+
+```bash
+source ~/.config/deco/infra.env
+cd infra/terraform/main && terraform plan -out tfplan   # 5 a crear: bucket test, 2 CORS, 2 keys
+terraform apply tfplan && cd -
+./infra/scripts/write-media-env.sh test        # MEDIA_S3_* → ~/.config/deco/deco-test.env
+./infra/scripts/push-deco.sh test              # sube el .env
+./infra/scripts/deploy.sh test <sha actual>    # api y worker leen MEDIA_S3_* al arrancar
+./infra/checks/media.sh test
+./infra/checks/deco-app.sh test
+# prod, igual, cuando el código llegue a main:
+./infra/scripts/write-media-env.sh prod && ./infra/scripts/push-deco.sh prod
+./infra/scripts/deploy.sh prod <sha actual> && ./infra/checks/media.sh prod
+```
+
+`<sha actual>` está en `/srv/deco/release.env`. Si el deploy de la rama ya corrió con el `.env`
+nuevo en el droplet, alcanza con `push-deco.sh` + `deploy.sh`. La console no define una CSP
+(ni Caddy ni la imagen `deco-web`): no hay que agregar el origen del bucket a `img-src` ni a
+`connect-src`. Si algún día se agrega, va `https://nyc3.digitaloceanspaces.com` en las dos.
+
+Las fotos de un negocio viven bajo `t/{tenant_id}/` en el bucket de su ambiente. El cron
+`catalog-images-cleanup` del worker borra a diario las subidas abandonadas y los objetos sin fila
+(ver `docs/modules/catalog.md`, "Fotos").
+
 ## Versiones de imágenes
 
 Todas fijadas a una versión exacta: ningún `push-*.sh`, `deploy.sh` ni build mete una
@@ -281,7 +327,9 @@ actualización sin querer (`docker compose pull`/`up` baja exactamente lo que di
 | `ghcr.io/hatchet-dev/hatchet/hatchet-lite` | `HATCHET_VERSION` en `platform.env` |
 | `louislam/uptime-kuma:2.5.11` | `UPTIME_KUMA_VERSION` en `platform.env` (default en `platform/compose.yml`) |
 | `caddy:2.11.9` + plugin `caddy-dns/digitalocean` (pseudo-versión de Go) | `caddy/Dockerfile` |
-| `amazon/aws-cli:2.22.35` | `backup/lib.sh` |
+| `amazon/aws-cli:2.22.35` | `backup/lib.sh`, `checks/media.sh`, `compose.dev.yml` (`s3-init`) |
+| `motoserver/moto:5.2.7` | `compose.dev.yml` (S3 local) y tests (`tests/catalog/test_catalog_images_s3.py`). MinIO archivó el repo y dejó de publicar la imagen. |
+| `ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.105.16` + `postgres:16.16-alpine` | `compose.dev.yml` (profile `hatchet`); la misma versión que `HATCHET_VERSION` en `platform.env` |
 | `python:3.12.16-slim-trixie`, `ghcr.io/astral-sh/uv:0.11.33` | `backend/Dockerfile`, `checks/hatchet-ping/run.sh` |
 | `node:24.22.3-alpine` (build) + `caddy:2.11.9-alpine` (servidor estático) | `web/Dockerfile`; Node también en `ci.yml` y `e2e.yml` |
 

@@ -5,7 +5,9 @@ individuales), etiquetas libres (colores, estilos y temáticas), relaciones entr
 usan después el cotizador y la disponibilidad.
 
 - **Entrega C1**: modelo de datos (migración 0005), servicio, API, seed de ejemplo y tests.
-- **Pendiente:** imágenes (C2) y pantallas en la console (C3).
+- **Entrega C2**: fotos de items y packs (migración 0006): subida firmada directa al bucket,
+  procesamiento en Hatchet y lectura con URLs firmadas. Ver "Fotos".
+- **Pendiente:** pantallas en la console (C3).
 
 Código:
 - `backend/app/modules/catalog/`:
@@ -14,7 +16,11 @@ Código:
   - `tags.py`: normalización y resolución de etiquetas por nombre.
   - `schemas.py` (entrada y salida, tipadas para el OpenAPI) y `api.py` (endpoints).
   - `seed_demo.py`: catálogo de ejemplo (CLI `seed-demo-catalog`).
-- `backend/migrations/versions/0005_catalog.py`.
+  - `images.py` (fotos: subida, confirmación, orden, lectura), `image_processing.py` (Pillow) e
+    `image_jobs.py` (lo que corre el worker).
+- `backend/app/core/storage.py`: `MediaStorage` (S3 y en memoria) y la firma de URLs.
+- `backend/app/workers/catalog_images.py`: tareas de Hatchet.
+- `backend/migrations/versions/0005_catalog.py` y `0006_catalog_images.py`.
 - Tests: `backend/tests/catalog/`.
 
 ## Decisiones de negocio
@@ -163,6 +169,8 @@ En el audit del negocio (`platform.audit_log`, Configuración › Actividad en l
 - `catalog.unit_created`, `unit_updated` y `unit_deleted`.
 - `catalog.relation_added` y `relation_removed`.
 - `catalog.bulk_updated` (con `count`, `item_ids` y `fields`).
+- `catalog.image_added` (al confirmar la subida), `image_updated` (texto alternativo),
+  `image_deleted` e `images_reordered` (con el orden nuevo).
 - `catalog.demo_seeded` (el seed, sin actor).
 
 La console tiene la traducción de cada acción (`audit.action.catalog.*`).
@@ -191,6 +199,7 @@ La console tiene la traducción de cada acción (`audit.action.catalog.*`).
 | `GET /packs` | miembro | Búsqueda (`q`), estado, etiquetas y paginado. Cada pack con sus items e `items_rental_total`. |
 | `POST /packs`, `GET/PATCH /packs/{id}` | MANAGE / miembro | `items` en el PATCH reemplaza la lista completa. |
 | `POST /packs/{id}/archive`, `/unarchive` | MANAGE | Cambia el estado. |
+| `.../images` (items y packs) | miembro / MANAGE | Fotos: ver "Fotos". |
 
 Filtros de `GET /items`:
 - `q`: busca en nombre, código y descripción.
@@ -209,6 +218,114 @@ En el detalle de un item:
 
 Las respuestas son modelos Pydantic (`schemas.py`): el cliente de la console (`pnpm api:gen`) los
 tipa.
+
+## Fotos
+
+Fotos de **items y packs**, hasta **20** por cada uno. Decisiones (entrega C2):
+
+- **Un bucket por ambiente**, privados: `autoflex-deco-media` (prod) y `autoflex-deco-media-test`
+  (test), cada uno con su key de Spaces (las grants son por bucket: test no puede tocar las fotos
+  de prod). Infra: `infra/terraform/main/media.tf` y "Paso 9" de `infra/README.md`.
+- **La subida va directo del navegador al bucket** con un PUT firmado; la API nunca recibe el
+  archivo. Después el cliente confirma y un worker de Hatchet procesa la foto.
+- **Variantes WebP** `thumb` (lado mayor 320 px), `medium` (1024) y `large` (2048), sin agrandar
+  nunca. Se guarda el original (no se expone).
+- **Lectura con URLs firmadas.** La vidriera pública decidirá más adelante si usa CDN.
+
+### Modelo (`catalog.images`, migración 0006)
+
+| Columna | |
+|---|---|
+| `item_id` / `pack_id` | Exactamente uno (CHECK `images_one_owner`). FKs compuestas `(tenant_id, x_id)` con CASCADE. |
+| `storage_key` | Prefijo de los objetos: `t/{tenant_id}/{items\|packs}/{owner_id}/{id}/`. Un CHECK exige ese formato (una fila no puede apuntar a objetos de otro negocio). Adentro: `original`, `thumb.webp`, `medium.webp`, `large.webp`. |
+| `status` | `pending` → `processing` → `ready` o `failed` (con `error_code`, una clave i18n). |
+| `content_type`, `size_bytes` | Lo que declaró el cliente (se verifica con un HEAD al confirmar). |
+| `original_filename` | El nombre del archivo, para mostrarlo en la subida. |
+| `width`, `height` | Del original, ya orientado (obligatorias en `ready`). |
+| `variants` | jsonb: por variante `{key, width, height, bytes}`. |
+| `position`, `alt_text`, `created_by`, timestamps | La **portada** es la `ready` de menor `position` (no hay columna aparte). |
+
+RLS forzado, como el resto del catálogo.
+
+### Flujo
+
+1. `POST /items/{id}/images` (o `/packs/{id}/images`) con `{filename, content_type, size_bytes}`.
+   Valida el tipo (`image/jpeg`, `png`, `webp`, `heic`, `heif`; si no, 400
+   `catalog.image_type_not_allowed`), el tamaño (hasta 15 MB; si no, 413 `catalog.image_too_big`) y
+   el tope (409 `catalog.images_limit`; las `failed` no cuentan). Crea la fila `pending` y devuelve
+   `{image_id, upload_url, headers, expires_at}`: un PUT firmado de 15 minutos con `Content-Type`
+   fijo (los `headers` se mandan tal cual).
+2. El navegador sube el archivo con ese PUT, directo al bucket (CORS).
+3. `POST .../images/{image_id}/complete` hace HEAD del objeto. Si no está, 409
+   `catalog.image_upload_missing`; si el tamaño o el tipo no coinciden, 409
+   `catalog.image_upload_mismatch` y borra el objeto. En los dos casos sigue `pending` y se puede
+   volver a subir. Si está bien, pasa a `processing` y encola `catalog-image-process`. Es
+   idempotente: con la foto ya en `processing`, `ready` o `failed`, devuelve el estado sin encolar
+   de nuevo. Si Hatchet no está disponible, 503 `catalog.images_unavailable` y queda `pending`.
+4. El worker la procesa (abajo) y la deja `ready` o `failed`. El cliente sigue el estado con
+   `GET .../images`.
+
+Sin `MEDIA_S3_*` configuradas, subir da 503 `catalog.images_unavailable`; el resto del catálogo
+anda igual.
+
+### Lectura
+
+- `GET /items/{id}` y `GET /packs/{id}`: `images`, las `ready` en orden (la primera es la portada),
+  con `variants.{thumb,medium,large}.{url, width, height, bytes}`.
+- `GET /items` y `GET /packs`: `cover`, solo la portada en `thumb` (o `null`).
+- `GET .../images`: todas, en cualquier estado (para la pantalla de subida).
+- **URLs estables dentro de la hora.** Se firman con la hora redondeada y 2 horas de validez: todas
+  las firmas de la misma hora dan la misma URL (el navegador cachea) y vencen entre 1 y 2 horas
+  después (`urls_expire_at`). La firma (SigV4) se calcula en `core/storage.py` sin red; un test la
+  compara con la de botocore.
+
+### Orden, texto y borrado
+
+- `PATCH .../images/{image_id}` `{alt_text?, position?}`: `position` es el lugar en la lista
+  (desde 0; más allá del final = última) y las demás se corren.
+- `PUT .../images/order` `{image_ids}`: todas las fotos (cualquier estado), en el orden nuevo. Si
+  falta, sobra o se repite alguna: 409 `catalog.images_order_mismatch`.
+- `DELETE .../images/{image_id}`: borra la fila (las posiciones se corren) y encola
+  `catalog-image-delete` para los objetos. Si no se puede encolar, los borra el cleanup.
+
+Cambios de fotos de un mismo item o pack se serializan con un bloqueo de su fila (el tope de 20
+aguanta subidas simultáneas; hay test).
+
+### Worker (Hatchet)
+
+En el mismo worker que `deco-ping` (`python -m app.workers.main`), con el contexto del negocio (RLS):
+
+- **`catalog-image-process`** `{tenant_id, image_id}`:
+  1. Baja el original.
+  2. Lo abre con Pillow (más `pillow-heif` para HEIC) y verifica el formato real. Si no es una imagen
+     soportada (`catalog.image_invalid`) o no es del tipo declarado
+     (`catalog.image_format_mismatch`), la deja `failed`.
+  3. Antes de decodificar, chequea el límite de 50 MP (bombas de descompresión:
+     `catalog.image_too_large`). Los JPEG se decodifican directo a escala reducida si alcanza para
+     la variante más grande.
+  4. Aplica la orientación EXIF y descarta los metadatos (EXIF con GPS, XMP). Si trae un perfil ICC
+     RGB, convierte a sRGB antes de descartarlo.
+  5. Genera las variantes WebP, las sube y guarda dimensiones y variantes en `ready`.
+
+  Una imagen inválida termina en `failed` **sin reintento**. Errores transitorios (bucket, red,
+  base): 3 reintentos con backoff. Si falla el último, queda `failed`
+  (`catalog.image_processing_failed`). Otros límites:
+  - `execution_timeout` de 2 minutos;
+  - `concurrency=2` en todo el sistema (el droplet tiene 1 vCPU), y el decode corre en un thread;
+  - idempotente (una `ready` no se reprocesa; las claves son siempre las mismas);
+  - si borran la foto mientras se procesa, borra lo que subió.
+- **`catalog-image-delete`** `{tenant_id, prefix}`: borra los objetos de una foto. Solo acepta
+  prefijos del negocio (`t/{tenant_id}/...`).
+- **`catalog-images-cleanup`** (cron diario, 07:00 UTC):
+  - borra las `pending` de más de 24 h y sus objetos;
+  - pasa a `failed` las `processing` sin novedades hace más de 1 h;
+  - borra los objetos bajo `t/` que no tienen fila (o cuyo negocio ya no está) y tienen más de
+    24 h. Lo reciente no se toca.
+
+### Local
+
+`compose.dev.yml` trae S3 local (moto) con el bucket `deco-media-dev` y Hatchet Lite (profile
+`hatchet`). Ver "Stack local" en `backend/README.md`.
 
 ## Datos de ejemplo
 

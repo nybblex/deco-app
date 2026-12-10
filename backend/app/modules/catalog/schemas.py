@@ -196,6 +196,77 @@ class WarningOut(BaseModel):
     params: dict[str, Any]
 
 
+class CoverOut(BaseModel):
+    """Portada (variante `thumb`) para listados."""
+
+    image_id: UUID
+    alt_text: str | None
+    url: str
+    width: int
+    height: int
+    urls_expire_at: datetime
+
+
+class VariantOut(BaseModel):
+    url: str  # firmada; la misma durante toda la hora
+    width: int
+    height: int
+    bytes: int
+
+
+class ImageVariants(BaseModel):
+    thumb: VariantOut  # lado mayor 320 px
+    medium: VariantOut  # 1024 px
+    large: VariantOut  # 2048 px (nunca se agranda: una foto chica sale igual en las tres)
+
+
+ImageStatus = Literal["pending", "processing", "ready", "failed"]
+
+
+class ImageOut(BaseModel):
+    id: UUID
+    status: ImageStatus
+    error_code: str | None  # solo `failed`: clave i18n (catalog.image_invalid, ...)
+    position: int
+    is_cover: bool  # la `ready` de menor posición
+    alt_text: str | None
+    original_filename: str | None
+    content_type: str
+    size_bytes: int
+    width: int | None
+    height: int | None
+    variants: ImageVariants | None  # solo `ready`
+    urls_expire_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ImageUploadIn(_In):
+    filename: Annotated[str, Field(max_length=255)] | None = None
+    content_type: Annotated[str, Field(max_length=100, examples=["image/jpeg"])]
+    size_bytes: Annotated[int, Field(gt=0, description="Tamaño exacto del archivo, en bytes")]
+
+
+class ImageUploadOut(BaseModel):
+    """Subir con `PUT upload_url`, el archivo como cuerpo y estos `headers` tal cual."""
+
+    image_id: UUID
+    upload_url: str
+    headers: dict[str, str]
+    expires_at: datetime
+
+
+class ImagePatchIn(_Patch):
+    NOT_NULL = ("position",)
+
+    alt_text: Annotated[str, Field(max_length=500)] | None = None
+    position: Annotated[int, Field(ge=0)] | None = None
+
+
+class ImageOrderIn(_In):
+    image_ids: Annotated[list[UUID], Field(max_length=100)]
+
+
 class ItemOut(BaseModel):
     id: UUID
     code: str | None
@@ -217,6 +288,7 @@ class ItemOut(BaseModel):
     notes: str | None
     status: ItemStatus
     tags: TagGroups
+    cover: CoverOut | None
     created_at: datetime
     updated_at: datetime
 
@@ -268,6 +340,7 @@ class ItemDetail(ItemOut):
     units: list[UnitOut]  # solo con track_units
     relations: ItemRelations
     packs: list[ItemPackRef]
+    images: list[ImageOut]  # las `ready`, en orden (la primera es la portada)
     warnings: list[WarningOut]  # solo en respuestas de escritura
 
 
@@ -385,8 +458,13 @@ class PackOut(BaseModel):
     item_count: int
     items_rental_total: str  # referencia: Σ rental_price × cantidad de sus items
     tags: TagGroups
+    cover: CoverOut | None
     created_at: datetime
     updated_at: datetime
+
+
+class PackDetail(PackOut):
+    images: list[ImageOut]  # las `ready`, en orden (la primera es la portada)
 
 
 class PacksPage(BaseModel):

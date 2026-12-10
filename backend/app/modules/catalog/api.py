@@ -1,6 +1,6 @@
 """Catálogo de un negocio: /api/tenants/{slug}/catalog/... (lógica en service.py).
 
-Leer: cualquier miembro (ANY_MEMBER). Crear, editar, archivar: MANAGE.
+Leer: cualquier miembro (ANY_MEMBER). Crear, editar, archivar, subir fotos: MANAGE.
 """
 
 from typing import Annotated, Any
@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.core.i18n import get_locale, t
-from app.modules.catalog import service
+from app.modules.catalog import images, service
 from app.modules.catalog.schemas import (
     BulkIn,
     BulkOut,
@@ -17,13 +17,18 @@ from app.modules.catalog.schemas import (
     CategoryNode,
     CategoryOut,
     CategoryPatchIn,
+    ImageOrderIn,
+    ImageOut,
+    ImagePatchIn,
+    ImageUploadIn,
+    ImageUploadOut,
     ItemDetail,
     ItemIn,
     ItemPatchIn,
     ItemSort,
     ItemsPage,
+    PackDetail,
     PackIn,
-    PackOut,
     PackPatchIn,
     PacksPage,
     RelationCreatedOut,
@@ -234,27 +239,74 @@ async def list_packs(
 
 
 @router.post("/packs", status_code=201)
-async def create_pack(body: PackIn, ctx: Manage) -> PackOut:
+async def create_pack(body: PackIn, ctx: Manage) -> PackDetail:
     return await service.create_pack(ctx, body.model_dump())
 
 
 @router.get("/packs/{pack_id}")
-async def get_pack(pack_id: UUID, ctx: Member) -> PackOut:
+async def get_pack(pack_id: UUID, ctx: Member) -> PackDetail:
     return await service.get_pack(ctx, pack_id)
 
 
 @router.patch("/packs/{pack_id}")
-async def update_pack(pack_id: UUID, body: PackPatchIn, ctx: Manage) -> PackOut:
+async def update_pack(pack_id: UUID, body: PackPatchIn, ctx: Manage) -> PackDetail:
     """`items`, si viene, reemplaza la lista completa."""
     return await service.update_pack(ctx, pack_id, body.changes())
 
 
 @router.post("/packs/{pack_id}/archive")
-async def archive_pack(pack_id: UUID, ctx: Manage) -> PackOut:
+async def archive_pack(pack_id: UUID, ctx: Manage) -> PackDetail:
     return await service.set_pack_status(ctx, pack_id, "archived")
 
 
 @router.post("/packs/{pack_id}/unarchive")
-async def unarchive_pack(pack_id: UUID, ctx: Manage) -> PackOut:
+async def unarchive_pack(pack_id: UUID, ctx: Manage) -> PackDetail:
     """409 si alguno de sus items está archivado."""
     return await service.set_pack_status(ctx, pack_id, "active")
+
+
+# ========================================================================== fotos
+# Mismos endpoints para items y packs: /items/{owner_id}/images/... y /packs/{owner_id}/images/...
+
+
+def _image_routes(kind: str, segment: str) -> None:
+    tag = f"{kind} images"
+
+    @router.get(f"/{segment}/{{owner_id}}/images", name=f"list_{kind}_images", tags=[tag])
+    async def list_images(owner_id: UUID, ctx: Member) -> list[ImageOut]:
+        """Todas, en cualquier estado (`pending`, `processing`, `ready`, `failed`), en orden."""
+        return await images.list_images(ctx, kind, owner_id)
+
+    @router.post(f"/{segment}/{{owner_id}}/images", status_code=201, name=f"create_{kind}_image_upload", tags=[tag])
+    async def create_upload(owner_id: UUID, body: ImageUploadIn, ctx: Manage) -> ImageUploadOut:
+        """Pide una URL firmada (PUT, 15 min). jpeg, png, webp o heic/heif; hasta 15 MB y 20 fotos."""
+        return await images.create_upload(ctx, kind, owner_id, body.filename, body.content_type, body.size_bytes)
+
+    # Antes que /images/{image_id}: si no, "order" se tomaría como id.
+    @router.put(f"/{segment}/{{owner_id}}/images/order", name=f"reorder_{kind}_images", tags=[tag])
+    async def reorder(owner_id: UUID, body: ImageOrderIn, ctx: Manage) -> list[ImageOut]:
+        """`image_ids`: todas las fotos, en el orden nuevo (409 si falta o sobra alguna)."""
+        return await images.reorder_images(ctx, kind, owner_id, body.image_ids)
+
+    @router.post(
+        f"/{segment}/{{owner_id}}/images/{{image_id}}/complete", name=f"complete_{kind}_image_upload", tags=[tag],
+    )
+    async def complete(owner_id: UUID, image_id: UUID, ctx: Manage) -> ImageOut:
+        """Confirma la subida y encola el procesamiento. Idempotente."""
+        return await images.complete_upload(ctx, kind, owner_id, image_id)
+
+    @router.patch(f"/{segment}/{{owner_id}}/images/{{image_id}}", name=f"update_{kind}_image", tags=[tag])
+    async def update(owner_id: UUID, image_id: UUID, body: ImagePatchIn, ctx: Manage) -> ImageOut:
+        """`alt_text` y/o `position` (desde 0; las demás se corren)."""
+        return await images.update_image(ctx, kind, owner_id, image_id, body.changes())
+
+    @router.delete(
+        f"/{segment}/{{owner_id}}/images/{{image_id}}", status_code=204, name=f"delete_{kind}_image", tags=[tag],
+    )
+    async def delete(owner_id: UUID, image_id: UUID, ctx: Manage) -> Response:
+        await images.delete_image(ctx, kind, owner_id, image_id)
+        return Response(status_code=204)
+
+
+_image_routes("item", "items")
+_image_routes("pack", "packs")

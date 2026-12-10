@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import DomainError
+from app.modules.catalog import images as imagesvc
 from app.modules.catalog import tags as tagsvc
 from app.modules.catalog.models import (
     Category,
@@ -417,7 +418,7 @@ async def _item(s: AsyncSession, tenant_id: UUID, item_id: UUID, *, lock: bool =
 
 
 def _item_payload(
-    it: Item, currency: str, category: Category | None, tags: dict[str, list],
+    it: Item, currency: str, category: Category | None, tags: dict[str, list], cover: dict[str, Any] | None,
 ) -> dict[str, Any]:
     return {
         "id": str(it.id), "code": it.code, "name": it.name, "description": it.description,
@@ -428,18 +429,23 @@ def _item_payload(
         "stock_quantity": it.stock_quantity, "track_units": it.track_units,
         "rental_price": money(it.rental_price), "replacement_cost": money(it.replacement_cost),
         "currency": currency, "setup_minutes": it.setup_minutes, "notes": it.notes, "status": it.status,
-        "tags": tags, "created_at": it.created_at.isoformat(), "updated_at": it.updated_at.isoformat(),
+        "tags": tags, "cover": cover, "created_at": it.created_at.isoformat(), "updated_at": it.updated_at.isoformat(),
     }
 
 
-async def _items_payload(s: AsyncSession, ctx: TenantContext, items: list[Item]) -> list[dict[str, Any]]:
+async def _items_payload(
+    s: AsyncSession, ctx: TenantContext, items: list[Item], signer: imagesvc.Signer | None = None,
+) -> list[dict[str, Any]]:
     tid = ctx.tenant.id
+    covers = await imagesvc.covers(s, tid, "item", [it.id for it in items], signer or imagesvc.Signer())
     cat_ids = {it.category_id for it in items if it.category_id}
     cats = {c.id: c for c in (await s.scalars(
         select(Category).where(Category.tenant_id == tid, Category.id.in_(cat_ids))
     )).all()} if cat_ids else {}
     tags = await tagsvc.grouped(s, tid, "item", [it.id for it in items])
-    return [_item_payload(it, ctx.tenant.currency, cats.get(it.category_id), tags[it.id]) for it in items]
+    return [
+        _item_payload(it, ctx.tenant.currency, cats.get(it.category_id), tags[it.id], covers[it.id]) for it in items
+    ]
 
 
 def _unit_payload(u: ItemUnit) -> dict[str, Any]:
@@ -463,11 +469,12 @@ async def _active_packs_with(s: AsyncSession, tenant_id: UUID, item_ids: Iterabl
 
 
 async def _item_detail(s: AsyncSession, ctx: TenantContext, item_id: UUID, warnings: Warnings | None = None) -> dict[str, Any]:
-    """Item con etiquetas, unidades (si `track_units`), relaciones y packs donde aparece."""
+    """Item con etiquetas, unidades (si `track_units`), relaciones, packs donde aparece y fotos."""
     tid = ctx.tenant.id
     it = await _item(s, tid, item_id)
     await s.refresh(it)
-    (out,) = await _items_payload(s, ctx, [it])
+    signer = imagesvc.Signer()
+    (out,) = await _items_payload(s, ctx, [it], signer)
     units = (await s.scalars(
         select(ItemUnit).where(ItemUnit.tenant_id == tid, ItemUnit.item_id == it.id).order_by(ItemUnit.code)
     )).all() if it.track_units else []
@@ -501,6 +508,7 @@ async def _item_detail(s: AsyncSession, ctx: TenantContext, item_id: UUID, warni
         "packs": [
             {"id": str(p.id), "code": p.code, "name": p.name, "status": p.status, "quantity": q} for p, q in packs
         ],
+        "images": await imagesvc.ready_images(s, tid, "item", it.id, signer),
         "warnings": warnings.items if warnings else [],
     }
 
@@ -941,9 +949,12 @@ async def _set_pack_items(s: AsyncSession, tenant_id: UUID, pack_id: UUID, lines
     ]))
 
 
-async def _packs_payload(s: AsyncSession, ctx: TenantContext, packs: list[Pack]) -> list[dict[str, Any]]:
+async def _packs_payload(
+    s: AsyncSession, ctx: TenantContext, packs: list[Pack], signer: imagesvc.Signer | None = None,
+) -> list[dict[str, Any]]:
     tid = ctx.tenant.id
     ids = [p.id for p in packs]
+    covers = await imagesvc.covers(s, tid, "pack", ids, signer or imagesvc.Signer())
     lines: dict[UUID, list] = {pid: [] for pid in ids}
     if ids:
         for pi, it in (await s.execute(
@@ -968,7 +979,8 @@ async def _packs_payload(s: AsyncSession, ctx: TenantContext, packs: list[Pack])
             "item_count": len(lines[p.id]),
             # Referencia: lo que costarían los items sueltos (rental_price × cantidad).
             "items_rental_total": money(reference),
-            "tags": tags[p.id], "created_at": p.created_at.isoformat(), "updated_at": p.updated_at.isoformat(),
+            "tags": tags[p.id], "cover": covers[p.id],
+            "created_at": p.created_at.isoformat(), "updated_at": p.updated_at.isoformat(),
         })
     return out
 
@@ -976,8 +988,9 @@ async def _packs_payload(s: AsyncSession, ctx: TenantContext, packs: list[Pack])
 async def _pack_detail(s: AsyncSession, ctx: TenantContext, pack_id: UUID) -> dict[str, Any]:
     p = await _pack(s, ctx.tenant.id, pack_id)
     await s.refresh(p)
-    (out,) = await _packs_payload(s, ctx, [p])
-    return out
+    signer = imagesvc.Signer()
+    (out,) = await _packs_payload(s, ctx, [p], signer)
+    return {**out, "images": await imagesvc.ready_images(s, ctx.tenant.id, "pack", p.id, signer)}
 
 
 async def get_pack(ctx: TenantContext, pack_id: UUID) -> dict[str, Any]:

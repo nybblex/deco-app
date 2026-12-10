@@ -119,11 +119,13 @@ PLATFORM_TABLES = (
 
 
 def clear_app_caches() -> None:
+    from app.core import storage
     from app.core.config import get_settings
     from app.core.db import expected_migration_head, get_engine, get_sessionmaker
 
-    for f in (get_settings, get_engine, get_sessionmaker, expected_migration_head):
+    for f in (get_settings, get_engine, get_sessionmaker, expected_migration_head, storage._configured):
         f.cache_clear()
+    storage.set_media_storage(None)
 
 
 @pytest.fixture(scope="module")
@@ -150,6 +152,9 @@ async def app_db(migrated_db: PG, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", migrated_db.url("app_rw", PASSWORDS["APP_RW_PASSWORD"]))
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://deco.example.test")
     monkeypatch.delenv("HATCHET_CLIENT_TOKEN", raising=False)
+    for var in ("MEDIA_S3_ENDPOINT", "MEDIA_S3_BUCKET", "MEDIA_S3_ACCESS_KEY_ID", "MEDIA_S3_SECRET_ACCESS_KEY",
+                "MEDIA_S3_PUBLIC_ENDPOINT"):
+        monkeypatch.delenv(var, raising=False)
     clear_app_caches()
     yield migrated_db
     from app.core.db import get_engine

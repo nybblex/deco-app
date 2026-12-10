@@ -27,7 +27,8 @@ resource "digitalocean_spaces_bucket" "backups" {
   }
 }
 
-# Imágenes de catálogo de Deco Eventos. Privado: se sirve con URLs firmadas.
+# Imágenes de catálogo de Deco Eventos (prod). Privado: se sirve con URLs firmadas.
+# El de test, la CORS y las keys de los dos están en media.tf.
 resource "digitalocean_spaces_bucket" "deco_media" {
   name   = "${var.name_prefix}-deco-media"
   region = var.spaces_region
@@ -35,19 +36,5 @@ resource "digitalocean_spaces_bucket" "deco_media" {
 
   lifecycle {
     prevent_destroy = true
-  }
-}
-
-# Subida directa desde el navegador con URL firmada (PUT) y lectura (GET).
-resource "digitalocean_spaces_bucket_cors_configuration" "deco_media" {
-  count  = length(var.media_cors_origins) > 0 ? 1 : 0
-  bucket = digitalocean_spaces_bucket.deco_media.id
-  region = var.spaces_region
-
-  cors_rule {
-    allowed_methods = ["GET", "PUT", "HEAD"]
-    allowed_origins = var.media_cors_origins
-    allowed_headers = ["*"]
-    max_age_seconds = 3600
   }
 }

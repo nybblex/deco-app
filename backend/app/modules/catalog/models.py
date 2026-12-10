@@ -1,4 +1,4 @@
-"""Modelos SQLAlchemy del módulo catalog (schema `catalog`, migración 0005).
+"""Modelos SQLAlchemy del módulo catalog (schema `catalog`, migraciones 0005 y 0006).
 
 La migración es la fuente de verdad (CHECKs, FKs compuestas, policies, triggers); acá solo el
 mapeo. Sin `relationship()` ni ForeignKey en el ORM: los joins se escriben explícitos y las FKs
@@ -7,10 +7,11 @@ las garantiza la base.
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, FetchedValue, MetaData, Numeric, Text, text
-from sqlalchemy.dialects.postgresql import CITEXT
+from sqlalchemy import BigInteger, DateTime, FetchedValue, MetaData, Numeric, Text, text
+from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "catalog"
@@ -154,3 +155,26 @@ class PackTag(Base):
     tenant_id: Mapped[UUID] = _tenant_pk()
     pack_id: Mapped[UUID] = mapped_column(primary_key=True)
     tag_id: Mapped[UUID] = mapped_column(primary_key=True)
+
+
+class Image(Base):
+    __tablename__ = "images"
+
+    id: Mapped[UUID] = _pk()
+    tenant_id: Mapped[UUID] = _tenant()
+    item_id: Mapped[UUID | None]
+    pack_id: Mapped[UUID | None]
+    storage_key: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    error_code: Mapped[str | None] = mapped_column(Text)
+    original_filename: Mapped[str | None] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    variants: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    position: Mapped[int] = mapped_column(server_default="0")
+    alt_text: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[UUID | None]
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()

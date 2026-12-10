@@ -14,6 +14,7 @@ backend/
     core/security.py      contraseñas (argon2id) y tokens (sha256 en la base)
     core/i18n.py          t(key, locale), get_locale() (Accept-Language)
     core/errors.py        DomainError y su respuesta {"error": {code, message, params}}
+    core/storage.py       MediaStorage (S3 / memoria) y firma de URLs (SigV4)
     i18n/{es,en}.json     catálogos de textos para usuarios
     modules/platform/     tenants, usuarios, roles, membresías, invitaciones (docs/modules/platform.md)
       auth.py             sesiones (cookie), login, invitaciones, rate limit de login
@@ -25,15 +26,17 @@ backend/
       api.py              /api/auth/*, GET /api/tenants/{slug}
       api_team.py         /api/tenants/{slug}/... (equipo, datos del negocio, audit)
       api_admin.py        /api/admin/*
-    modules/catalog/      categorías, etiquetas, items, unidades, relaciones, packs (docs/modules/catalog.md)
+    modules/catalog/      categorías, etiquetas, items, unidades, relaciones, packs, fotos (docs/modules/catalog.md)
       service.py          API pública del módulo
       tags.py             normalización y resolución de etiquetas por nombre
       schemas.py, api.py  /api/tenants/{slug}/catalog/...
+      images.py           fotos (subida firmada, orden, portada); image_processing.py e image_jobs.py (worker)
       seed_demo.py        catálogo de ejemplo (CLI seed-demo-catalog)
     cli.py                `python -m app.cli` (create-platform-user, create-tenant, reset-link, seed-demo-catalog)
     export_openapi.py     `python -m app.export_openapi`: OpenAPI sin servidor (cliente de web/)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
+    workers/catalog_images.py  tareas de fotos del catálogo (process, delete, cleanup)
     workers/main.py       worker deco-worker: `python -m app.workers.main`
     db/migration_helpers.py  helpers para migraciones (RLS, permisos)
   migrations/             Alembic (versiones en platform.alembic_version)
@@ -51,6 +54,8 @@ backend/
 | `APP_ENV` | api | `dev` (default), `prod`… En `prod` no se publican `/docs` ni `/openapi.json`. |
 | `APP_VERSION` | api | Versión que reporta `/health`. En la imagen sale del build arg `APP_VERSION`. |
 | `PUBLIC_BASE_URL` | api, CLI | URL pública sin barra final (links de invitación). Default `http://localhost:8000`. En los droplets la arma `infra/deco/compose.yml` a partir de `APP_DOMAIN` (`https://${APP_DOMAIN}`): no va en el `.env`. |
+| `MEDIA_S3_ENDPOINT`, `MEDIA_S3_REGION`, `MEDIA_S3_BUCKET`, `MEDIA_S3_ACCESS_KEY_ID`, `MEDIA_S3_SECRET_ACCESS_KEY` | api, worker | Bucket de fotos del catálogo (Spaces). Sin ellas, subir fotos da 503 y el resto anda. En los droplets las escribe `infra/scripts/write-media-env.sh`. |
+| `MEDIA_S3_PUBLIC_ENDPOINT` | api | **Solo desarrollo.** Host de las URLs firmadas que usa el navegador, si no es el mismo con el que la api llega al bucket (en `compose.dev.yml`, `http://localhost:9000`). |
 | `EXTRA_ALLOWED_ORIGINS` | api | **Solo desarrollo.** Orígenes extra para el chequeo de Origin (CSRF), separados por coma (la console de Vite: `http://localhost:5173`). En los droplets no se define. |
 
 Opcionales: `DB_POOL_SIZE` (5), `DB_MAX_OVERFLOW` (5) y `WORKER_SLOTS` (10, solo el worker).
@@ -111,10 +116,24 @@ curl -s localhost:8000/health
 docker compose -f compose.dev.yml down        # -v para borrar la base
 ```
 
-- Si 5432 u 8000 están ocupados: `DECO_PG_PORT=55432 DECO_API_PORT=18000 docker compose ...`.
-- Worker (necesita Hatchet):
-  `HATCHET_CLIENT_TOKEN=... docker compose -f compose.dev.yml --profile worker up -d`.
-- `/health/deep` da 503 sin Hatchet: es lo esperado en local.
+- Si 5432 u 8000 están ocupados: `DECO_PG_PORT=55432 DECO_API_PORT=18000 docker compose ...`
+  (también `DECO_S3_PORT`, `DECO_HATCHET_PORT` y `DECO_HATCHET_GRPC_PORT`).
+- **S3 local** (fotos): `up` levanta `s3` (moto, en `localhost:9000`) y `s3-init` crea el bucket
+  `deco-media-dev` con CORS. Guarda en memoria: reiniciar `s3` borra las fotos. La api y el worker
+  ya tienen `MEDIA_S3_*` apuntando ahí.
+- **Hatchet local + worker** (procesa las fotos; `/health/deep`):
+
+  ```bash
+  docker compose -f compose.dev.yml --profile hatchet up -d    # Hatchet Lite + su Postgres
+  ./scripts/dev-hatchet-token.sh                               # token → .env (gitignoreado), sin mostrarlo
+  docker compose -f compose.dev.yml --profile hatchet --profile worker up -d --build
+  curl -s localhost:8000/health/deep                           # hatchet.ok: true
+  ```
+
+  Dashboard en `http://localhost:8888` (`admin@example.com` / `Admin123!!`): ahí se ven las runs de
+  `catalog-image-process`, `catalog-image-delete` y el cron `catalog-images-cleanup`. Bajar todo:
+  `docker compose -f compose.dev.yml --profile hatchet --profile worker down` (`-v` borra las bases).
+- Sin Hatchet, `/health/deep` da 503 y las fotos quedan en `processing`: es lo esperado.
 - Las contraseñas de `compose.dev.yml` son solo de desarrollo.
 
 ## Migraciones
