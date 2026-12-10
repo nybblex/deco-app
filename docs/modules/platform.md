@@ -7,13 +7,23 @@ de la autorización de todo lo demás.
 - **Entrega 2**: autenticación (login, sesiones, invitaciones), contexto de negocio, guardas por
   rol, CSRF y rate limit de login. Endpoints `/api/auth/*`, `GET /api/tenants/{slug}` y
   `GET /api/admin/tenants`.
+- **Entrega 3**: equipo del negocio (miembros, invitaciones, roles, datos y auditoría del
+  negocio), administración de plataforma (negocios, usuarios, brokers, roles, auditoría de
+  plataforma) y account tokens (activar cuenta y resetear contraseña sin mails).
 - **Pendiente**: la console (las pantallas).
 
 Código:
-- `backend/app/modules/platform/`: `models.py`, `service.py`, `auth.py` (sesiones, cookie, login,
-  invitaciones, rate limit), `deps.py` (guardas), `csrf.py` y `api.py` (endpoints).
+- `backend/app/modules/platform/`:
+  - `models.py`, `service.py`.
+  - `auth.py`: sesiones, cookie, login, invitaciones y rate limit.
+  - `accounts.py`: account tokens.
+  - `team.py`: equipo del negocio.
+  - `admin.py`: administración de plataforma.
+  - `deps.py` (guardas) y `csrf.py`.
+  - Endpoints: `api.py` (auth y `GET /api/tenants/{slug}`), `api_team.py` y `api_admin.py`.
 - `backend/app/core/`: `db.py`, `security.py`, `i18n.py` y `errors.py`.
-- `backend/app/cli.py` y la migración `backend/migrations/versions/0002_platform.py`.
+- `backend/app/cli.py` y las migraciones `0002_platform.py` y `0003_platform_tokens_audit.py` en
+  `backend/migrations/versions/`.
 
 ## Niveles de acceso
 
@@ -94,6 +104,14 @@ Slugs reservados (no pueden ser tenants porque chocan con subdominios o rutas): 
 last_seen_at, expires_at, revoked_at, `ip inet`, user_agent. Índice por `user_id`. La cookie lleva
 el token plano y la base, solo su sha256.
 
+**`user_tokens`** (0003): id, user_id (FK, `ON DELETE CASCADE`), purpose (`activate` | `reset`),
+`token_hash bytea UNIQUE`, created_by (FK users; NULL = sistema, por ejemplo la CLI), expires_at,
+used_at, created_at. Índice `(user_id, purpose)`. Ver "Account tokens".
+
+**`platform_audit_log`** (0003): `id bigserial`, actor_user_id (NULL = sistema), action, entity,
+entity_id, `data jsonb`, created_at. Índice por `created_at`. Registra lo que no es de un tenant;
+solo la lee superadmin (lo controla la API: la tabla no tiene RLS).
+
 ### Por tenant, con RLS forzado
 
 **`memberships`**: id, `tenant_id` (`tenant_id_column()`, FK a tenants), user_id (FK), role
@@ -122,7 +140,9 @@ pegado a una conexión del pool):
 
 Las tres devuelven NULL si no están seteadas (o si quedaron en `''`), y con NULL ninguna policy
 matchea. `app.core.db.set_context()` las reemplaza juntas dentro de una transacción abierta (lo usa
-`create_tenant` para pasar de lo global al tenant recién creado).
+`create_tenant` para pasar de lo global al tenant recién creado). Antes de cambiar el contexto hace
+`flush`: lo pendiente del ORM se escribe con el contexto con el que se creó (con el nuevo, RLS lo
+rechazaría).
 
 ### Policies
 
@@ -192,7 +212,141 @@ Una sola app:
 | `GET /api/auth/invitations/{token}` | cualquiera | `{tenant: {name, slug}, role, email, needs_password}`. |
 | `POST /api/auth/invitations/{token}/accept` `{name?, password?}` | ver "Invitaciones" | Acepta y deja al usuario logueado. Devuelve lo mismo que `GET /me`. |
 | `GET /api/tenants/{slug}` | `ANY_MEMBER` | `{id, slug, name, timezone, default_locale, currency, role, via_platform_role}`. |
-| `GET /api/admin/tenants?q=&limit=50&offset=0` | admin, superadmin | Tenants no borrados (activos y suspendidos), ordenados por nombre. `q` busca en nombre o slug (contiene, sin distinguir mayúsculas; `%` y `_` no son comodines). `limit` entre 1 y 200. Devuelve `{items, total, limit, offset}`. |
+| `GET /api/auth/account-tokens/{token}` | cualquiera | `{email, name, purpose}`. Ver "Account tokens". |
+| `POST /api/auth/account-tokens/{token}/use` `{password}` | cualquiera | Guarda la contraseña y deja al usuario logueado. Devuelve lo mismo que `GET /me`. |
+
+Equipo y administración: ver "Equipo del negocio" y "Administración de plataforma".
+
+**Listados:** `{items, total, limit, offset}`, con `limit` entre 1 y 200 (default 50) y `offset` ≥ 0.
+
+**Nunca se devuelven hashes ni tokens**, salvo el link recién creado (invitación, `activate` o
+`reset`), que se muestra una sola vez.
+
+## Account tokens (`accounts.py`)
+
+Links de un solo uso, `{PUBLIC_BASE_URL}/console/account/{token}`, para lo que no tiene mail:
+
+| purpose | Vence | Para qué |
+|---|---|---|
+| `activate` | 7 días | Cuentas creadas por un admin: brokers y usuarios de plataforma. |
+| `reset` | 24 h | Reset de contraseña: lo genera un admin (`POST /api/admin/users/{id}/reset-link`) o la CLI `reset-link` (recuperación de último recurso). |
+
+- Generar uno nuevo invalida los pendientes del mismo usuario y propósito (les pone
+  `expires_at = now()`).
+- `GET .../{token}`: si está vencido, usado, es de un usuario `disabled` o no existe, responde
+  404 `auth.account_token_invalid` (el mismo error para todo).
+- `POST .../{token}/use` `{password}` (mínimo 12):
+  - Guarda la contraseña, marca el token como usado y revoca **todas** las sesiones del usuario.
+  - Crea una sesión nueva y setea la cookie.
+  - El token se marca con un `UPDATE ... WHERE used_at IS NULL ... RETURNING`, así que de dos
+    usos simultáneos pasa uno solo; el otro recibe 404.
+
+## Equipo del negocio (`team.py`, `/api/tenants/{slug}/...`)
+
+Todo corre en `tenant_session(tenant.id, user.id)`. RLS deja ver y tocar solo las filas de ese
+tenant, así que un id de otro negocio da 404 (`platform.member_not_found` o
+`platform.invitation_not_found`).
+
+| Endpoint | Guarda | Qué hace |
+|---|---|---|
+| `GET /members?limit&offset` | MANAGE | Miembros paginados y ordenados por nombre: `membership_id`, `user_id`, `name`, `email`, `role`, `status`, `created_at`. Además, `invitations`: todas las pendientes (`id`, `email`, `role`, `expires_at`). |
+| `POST /invitations` `{email, role}` | MANAGE | Devuelve `{invitation, link}`. El link se muestra una sola vez. |
+| `POST /invitations/{id}/resend` | MANAGE | Revoca la invitación y crea otra igual, con link nuevo. Sirve también con invitaciones vencidas. |
+| `DELETE /invitations/{id}` | MANAGE | Revoca la invitación. Responde 204. |
+| `PATCH /members/{membership_id}` `{role?, status?}` | MANAGE | `status`: `active` \| `disabled`. |
+| `PATCH /api/tenants/{slug}` `{name?, timezone?, default_locale?}` | OWNER_LEVEL | Con las validaciones de siempre. |
+| `GET /audit?limit&offset` | OWNER_LEVEL | `audit_log` del negocio, lo más reciente primero, con `actor {id, name, email}`, `actor_platform_role` y `via_platform_role`. |
+
+### Reglas
+
+- **Roles que se asignan desde el negocio:** `owner`, `manager`, `seller` y `logistics`. `broker`
+  nunca: responde 400 `platform.role_not_assignable`. Lo asigna solo un admin de plataforma.
+- **Invitar:**
+  - Un `owner` lo invita solo OWNER_LEVEL; un manager recibe 403.
+  - `manager`, `seller` y `logistics` los invita cualquiera de MANAGE.
+  - Reenviar o revocar una invitación de owner sigue la misma regla. Un manager tampoco puede
+    pisar una invitación de owner pendiente reinvitando ese mismo email.
+- **Email que ya es miembro activo:** 409 `platform.already_member`. Si hay una invitación
+  pendiente para ese email, se revoca (se audita `member.invitation_revoked`) y se crea una nueva.
+- **Cambiar rol o estado:**
+  - OWNER_LEVEL puede todo. Un manager solo actúa sobre `seller` y `logistics`, y solo hacia esos
+    roles; si no, 403.
+  - Las membresías `broker` no se tocan desde el negocio (403): van por
+    `PUT /api/admin/users/{id}/broker-tenants`.
+  - Una membresía `invited` (por ejemplo, el owner que crea `create_tenant`, todavía sin aceptar)
+    no se modifica: responde 409 `platform.member_pending`.
+  - Deshabilitar una membresía no borra al usuario ni sus otras membresías.
+- **Último owner:** el negocio nunca queda sin un owner **activo**. Bajar de rol o deshabilitar al
+  último owner activo responde 409 `platform.last_owner`.
+  - Se valida con `SELECT ... FOR UPDATE` sobre las membresías owner activas, así que dos requests
+    simultáneos que bajan owners distintos se serializan y el segundo ve el resultado del primero.
+  - Un test fuerza esa carrera: el gancho `service.after_lock` hace esperar al request con el
+    bloqueo tomado. Sin el `FOR UPDATE`, el test falla.
+- **Auditoría** (en el `audit_log` del negocio, con `actor_platform_role` si quien actúa entró por
+  rol de plataforma):
+  - `member.invited`
+  - `member.invitation_revoked` (con `reason`: `reinvited`, `resent` o `revoked`)
+  - `member.role_changed` (con `from` y `to`)
+  - `member.disabled` y `member.enabled`
+  - `tenant.updated` (con `changes`, cada campo con `from` y `to`)
+
+## Administración de plataforma (`admin.py`, `/api/admin/...`)
+
+Guarda: admin y superadmin, salvo donde dice **solo superadmin**.
+
+### Negocios
+
+| Endpoint | Qué hace |
+|---|---|
+| `GET /tenants?q&status&limit&offset` | Tenants no borrados, ordenados por nombre. Por cada uno, `active_members` y `last_activity_at` (la última entrada de su `audit_log`). `status`: `active` \| `suspended`. |
+| `POST /tenants` `{slug, name, timezone?, default_locale?, owner_email, owner_name}` | Igual que la CLI `create-tenant`. Devuelve `{tenant (detalle), owner_invitation_link, invitation_id}`; el link se muestra una sola vez. |
+| `GET /tenants/{id}` | Detalle: datos del negocio, `owners` (activos e invitados), `brokers` (activos), `members_by_role` (activos), `active_members` y `last_activity_at`. |
+| `PATCH /tenants/{id}` `{name?, timezone?, default_locale?}` | Audita `tenant.updated` en el negocio con `actor_platform_role`. |
+| `POST /tenants/{id}/suspend` y `/reactivate` | **Solo superadmin.** Suspendido: sus usuarios de negocio pierden el acceso (`can_access_tenant`); los roles de plataforma siguen entrando. |
+| `DELETE /tenants/{id}` `{confirm_slug}` | **Solo superadmin.** Borrado lógico (`deleted_at`). Si `confirm_slug` no coincide con el slug (sin distinguir mayúsculas), responde 400 `platform.confirm_mismatch`. El slug queda tomado: no se reusa. |
+
+### Usuarios
+
+| Endpoint | Qué hace |
+|---|---|
+| `GET /users?q&platform_role&status&limit&offset` | Busca por nombre o email. `platform_role`: `admin` \| `superadmin` \| `none`. Cada usuario trae su `platform_role`, `has_password` y `access: {tenants, roles: {rol: cantidad}}` (membresías activas en negocios no borrados). |
+| `POST /users/brokers` `{email, name, tenant_ids}` | Crea el usuario si no existe (sin contraseña) y le asigna membresías `broker` **activas** en cada tenant: las asigna un admin, no hace falta aceptar. Si no tiene contraseña, devuelve `activation_link` (`activate`). Si el usuario tiene platform_role: 409 `platform.user_is_platform`. Si ya está en uno de esos negocios con otro rol (no deshabilitado): 409 `platform.already_member`, para no pisar, por ejemplo, a un owner. |
+| `PUT /users/{id}/broker-tenants` `{tenant_ids}` | Reemplaza la cartera: agrega o reactiva los negocios que faltan y deshabilita los que sobran. Audita `broker.assigned` o `broker.unassigned` en cada negocio afectado. |
+| `POST /users/{id}/reset-link` | Link `reset`. Un admin, solo para usuarios sin platform_role. Un superadmin, para cualquiera salvo para sí mismo (400 `platform.cannot_target_self`: que use `/api/auth/password`). Si el usuario está `disabled`, responde 409 `platform.user_disabled`. |
+| `PATCH /users/{id}` `{status}` | Deshabilita (revoca todas sus sesiones) o habilita. Mismas restricciones que `reset-link`. |
+| `PATCH /users/{id}/platform-role` `{platform_role: admin\|superadmin\|null}` | **Solo superadmin**, nunca sobre sí mismo. |
+| `POST /users/platform` `{email, name, platform_role}` | **Solo superadmin.** Crea el usuario sin contraseña y devuelve `activation_link`. Si el email ya existe, responde 409 `platform.email_taken`. |
+| `GET /audit?limit&offset` | **Solo superadmin.** Lee `platform_audit_log`, lo más reciente primero, con el actor. |
+
+### Último superadmin
+
+Siempre tiene que quedar al menos un superadmin **activo**. Bajarle el rol o deshabilitar a uno
+cuando es el último responde 409 `platform.last_superadmin`.
+
+Se valida con `SELECT ... FOR UPDATE` sobre los superadmins activos. Por ejemplo, si dos
+superadmins se bajan el rol el uno al otro al mismo tiempo, pasa uno solo. Esto también está
+cubierto por tests con el gancho `after_lock`.
+
+### Auditoría de plataforma
+
+Va en `platform_audit_log`:
+- `tenant.created` (también desde la CLI, con actor NULL)
+- `tenant.suspended`, `tenant.reactivated` y `tenant.deleted`
+- `platform_user.created`
+- `platform_role.changed` (con `from` y `to`)
+- `user.disabled` y `user.enabled`
+- `user.reset_link_created` (desde la CLI, con `data.via = "cli"`)
+
+### Lecturas entre negocios
+
+`memberships` y `audit_log` tienen RLS forzado, y ningún rol de la base lo saltea. Para los
+resúmenes que cruzan negocios (miembros y última actividad por tenant, accesos por usuario), se
+recorre la página fijando el contexto de cada tenant (o usuario) en la misma transacción con
+`set_context`. Es una consulta por fila, con `limit` ≤ 200. Se eligió así a propósito, para no abrir
+una policy "ver todo" para plataforma.
+
+Las escrituras en varios negocios (la cartera de un broker) van en **una** transacción, cambiando
+`app.tenant_id` por negocio: es atómico y cada fila pasa por la policy de su tenant.
 
 ## Autenticación (`app/modules/platform/auth.py`)
 
@@ -359,12 +513,12 @@ internos van en inglés, sin catálogo.
   | `auth.login_required_to_accept` | 401 |
   | `auth.forbidden` | 403 |
   | `auth.bad_origin` | 403 |
-  | `auth.invitation_invalid` | 404 |
-  | `platform.tenant_not_found` | 404 |
-  | `platform.slug_taken`, `platform.email_taken` | 409 |
+  | `auth.invitation_invalid`, `auth.account_token_invalid` | 404 |
+  | `platform.tenant_not_found`, `platform.member_not_found`, `platform.invitation_not_found`, `platform.user_not_found` | 404 |
+  | `platform.slug_taken`, `platform.email_taken`, `platform.already_member`, `platform.member_pending`, `platform.last_owner`, `platform.last_superadmin`, `platform.user_is_platform`, `platform.user_disabled` | 409 |
   | `common.invalid_request` | 422 |
   | `auth.too_many_attempts` (con `Retry-After`) | 429 |
-  | `auth.password_required`, `auth.invalid_current_password` y las validaciones `platform.*` | 400 |
+  | `auth.password_required`, `auth.invalid_current_password`, `platform.role_not_assignable`, `platform.status_invalid`, `platform.confirm_mismatch`, `platform.cannot_target_self` y las validaciones `platform.*` | 400 |
 - **Locales de un negocio:** `tenants.default_locale` (por ejemplo, para mails a clientes) y
   `tenants.timezone`. Moneda: `tenants.currency`.
 
@@ -380,8 +534,11 @@ Es la API pública del módulo; los errores salen como `DomainError`.
 | `list_user_tenants(user_id)` | Con `platform_role`: todos los tenants activos, con `access` = ese rol. Si no: los tenants activos donde tiene una membresía activa, con el rol de cada una. Ordenado por nombre. |
 | `can_access_tenant(user, tenant_id)` | Rol efectivo (ver arriba). Del `user` solo usa el `id` (sirve un `User` o un `AuthUser`); el resto se relee de la base. |
 | `get_tenant_by_slug(slug)` | `TenantInfo` de un tenant no borrado, o None. |
-| `list_tenants(q, limit, offset)` | Para `/api/admin/tenants`: `(página, total)`. |
+| `update_tenant(s, tenant_id, ...)` | Edita nombre, zona horaria e idioma, y audita `tenant.updated` (la usan el negocio y el admin). |
 | `audit_entry(...)` | Fila de `audit_log` (la usan `TenantContext.audit` y la aceptación de invitaciones). |
+| `platform_audit_entry(...)` | Fila de `platform_audit_log`. |
+| `invite_link(token)`, `account_link(token)` | Links con `PUBLIC_BASE_URL`. |
+| `after_lock(rule)` | Gancho para tests de concurrencia; en producción no hace nada. |
 
 `create_tenant` con `created_by=None` (la CLI) audita con `actor_user_id` en NULL. Con un usuario de
 plataforma, guarda su `platform_role` en `actor_platform_role`.
@@ -391,7 +548,7 @@ plataforma, guarda su `platform_role` en `actor_platform_role`.
 - **Contraseñas:** argon2id (`argon2-cffi` 25.1.0, versión fija, con los parámetros por default de
   RFC 9106). Cada hash tiene su sal, así que dos hashes de la misma contraseña nunca son iguales.
 - **Tokens:** `secrets.token_urlsafe(32)` (256 bits). En la base se guarda solo `sha256(token)`
-  (`bytea`). Se usan para sesiones e invitaciones.
+  (`bytea`). Se usan para sesiones, invitaciones y account tokens.
 
 ## CLI
 
@@ -404,6 +561,10 @@ python -m app.cli create-platform-user --email ana@example.com --name "Ana" --ro
 python -m app.cli create-tenant --slug fiestas-sv --name "Fiestas SV" \
   --owner-email duenia@example.com --owner-name "Dueña" [--timezone America/El_Salvador] [--locale es]
 #   imprime {PUBLIC_BASE_URL}/console/invite/{token}  (una sola vez; vence en 7 días)
+
+python -m app.cli reset-link --email ana@example.com
+#   imprime {PUBLIC_BASE_URL}/console/account/{token}  (reset, 24 h, un solo uso)
+#   recuperación de último recurso: por ejemplo, si se pierde el acceso del único superadmin
 ```
 
 En un droplet (desde `/srv/deco`, con la imagen del release actual):

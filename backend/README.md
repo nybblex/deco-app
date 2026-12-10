@@ -19,7 +19,12 @@ backend/
       auth.py             sesiones (cookie), login, invitaciones, rate limit de login
       deps.py             guardas: current_user, require_platform_role, tenant_context, require_tenant_roles
       csrf.py             chequeo de Origin en /api/* con cookie
-      api.py              /api/auth/*, /api/tenants/{slug}, /api/admin/tenants
+      accounts.py         account tokens (activar cuenta, reset de contraseña)
+      team.py             equipo del negocio (miembros, invitaciones, roles, audit)
+      admin.py            administración de plataforma (negocios, usuarios, brokers, roles)
+      api.py              /api/auth/*, GET /api/tenants/{slug}
+      api_team.py         /api/tenants/{slug}/... (equipo, datos del negocio, audit)
+      api_admin.py        /api/admin/*
     cli.py                `python -m app.cli` (create-platform-user, create-tenant)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
@@ -118,6 +123,7 @@ uv run alembic revision -m "descripción"   # nueva migración en migrations/ver
 ```bash
 uv run python -m app.cli create-platform-user --email ... --name ... --role superadmin
 uv run python -m app.cli create-tenant --slug ... --name ... --owner-email ... --owner-name ...
+uv run python -m app.cli reset-link --email ...     # link de reset (24 h), último recurso
 # en un droplet, desde /srv/deco:
 docker compose --env-file .env --env-file release.env run --rm api python -m app.cli ...
 ```

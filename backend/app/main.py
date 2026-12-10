@@ -9,7 +9,8 @@ from app.api.health import router as health_router
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import register_error_handlers
-from app.modules.platform.api import admin_router, auth_router, tenants_router
+from app.modules.platform import api_admin, api_team
+from app.modules.platform.api import auth_router, tenants_router
 from app.modules.platform.csrf import OriginCheckMiddleware
 
 
@@ -33,7 +34,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.add_middleware(OriginCheckMiddleware)
     app.include_router(health_router)
-    for router in (auth_router, tenants_router, admin_router):
+    for router in (auth_router, tenants_router, api_team.router, api_admin.router):
         app.include_router(router)
     return app
 

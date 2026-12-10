@@ -68,3 +68,25 @@ async def login(client, email: str, password: str = PASSWORD):
     r = await client.post("/api/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
     return r
+
+
+def token_of(link: str) -> str:
+    return link.rsplit("/", 1)[1]
+
+
+def slow_after_lock(monkeypatch, seconds: float = 0.3) -> None:
+    """Hace que, con el bloqueo de una regla tomado, el request espere: así dos requests
+    simultáneos se pisan si el bloqueo no existiera."""
+    import asyncio
+
+    from app.modules.platform import service
+
+    async def slow(rule):
+        await asyncio.sleep(seconds)
+
+    monkeypatch.setattr(service, "after_lock", slow)
+
+
+def actions(pg, table: str = "audit_log") -> list[str]:
+    with admin(pg) as c:
+        return [r[0] for r in c.execute(f"SELECT action FROM platform.{table} ORDER BY id").fetchall()]

@@ -6,6 +6,7 @@ On a droplet (from /srv/deco):
 Commands:
     create-platform-user --email E --name N --role admin|superadmin   (asks for the password)
     create-tenant --slug S --name N --owner-email E --owner-name N [--timezone TZ] [--locale es|en]
+    reset-link --email E        password reset link (24 h, single use): last-resort recovery
 """
 
 import argparse
@@ -16,7 +17,7 @@ import sys
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import DomainError
-from app.modules.platform import service
+from app.modules.platform import accounts, service
 
 
 def _read_password() -> str:
@@ -49,6 +50,12 @@ async def _create_tenant(args: argparse.Namespace) -> None:
     print(f"{base}/console/invite/{created.invite_token}")
 
 
+async def _reset_link(args: argparse.Namespace) -> None:
+    link = await accounts.reset_link_for_email(args.email)
+    print(f"Password reset link for {args.email.strip().lower()} (shown only once, expires in 24 hours):")
+    print(link)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Deco admin CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -67,6 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timezone", default=service.DEFAULT_TIMEZONE)
     p.add_argument("--locale", default=service.DEFAULT_LOCALE, choices=("es", "en"))
     p.set_defaults(func=_create_tenant)
+
+    p = sub.add_parser("reset-link", help="print a single-use password reset link for a user")
+    p.add_argument("--email", required=True)
+    p.set_defaults(func=_reset_link)
     return parser
 
 

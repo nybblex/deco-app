@@ -2,22 +2,22 @@
 
 - /api/auth/*            login, logout, me, contraseña, invitaciones
 - /api/tenants/{slug}    datos del negocio (cualquier miembro)
-- /api/admin/tenants     listado de negocios (admin, superadmin)
+
+Equipo del negocio: api_team.py. Administración de plataforma: api_admin.py.
 """
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
+from app.modules.platform import accounts, service
 from app.modules.platform import auth as auth_service
-from app.modules.platform import service
 from app.modules.platform.auth import AuthUser
 from app.modules.platform.deps import (
     ANY_MEMBER,
     CurrentAuth,
     TenantContext,
-    require_platform_role,
     require_tenant_roles,
 )
 
@@ -26,7 +26,6 @@ MAX_PASSWORD = 1024
 
 auth_router = APIRouter(prefix="/api/auth", tags=["auth"])
 tenants_router = APIRouter(prefix="/api/tenants", tags=["tenants"])
-admin_router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 # ------------------------------------------------------------------------ modelos
@@ -122,14 +121,27 @@ async def accept_invitation(token: str, body: AcceptIn, request: Request, respon
     return await me_payload(user)
 
 
+class AccountTokenUseIn(BaseModel):
+    password: str = Field(max_length=MAX_PASSWORD)
+
+
+@auth_router.get("/account-tokens/{token}")
+async def get_account_token(token: str) -> dict[str, Any]:
+    info = await accounts.get_account_token(token)
+    return {"email": info.email, "name": info.name, "purpose": info.purpose}
+
+
+@auth_router.post("/account-tokens/{token}/use")
+async def use_account_token(
+    token: str, body: AccountTokenUseIn, request: Request, response: Response
+) -> dict[str, Any]:
+    user, session_token = await accounts.use_account_token(request, token, body.password)
+    await auth_service.revoke_request_session(request)  # la de la cookie, si era de otro usuario
+    auth_service.set_session_cookie(response, session_token)
+    return await me_payload(user)
+
+
 # ----------------------------------------------------------------------- tenants
-
-
-def tenant_payload(t: service.TenantInfo) -> dict[str, Any]:
-    return {
-        "id": str(t.id), "slug": t.slug, "name": t.name, "status": t.status, "timezone": t.timezone,
-        "default_locale": t.default_locale, "currency": t.currency, "created_at": t.created_at.isoformat(),
-    }
 
 
 @tenants_router.get("/{slug}")
@@ -140,18 +152,3 @@ async def get_tenant(ctx: Annotated[TenantContext, Depends(require_tenant_roles(
         "default_locale": t.default_locale, "currency": t.currency,
         "role": ctx.role, "via_platform_role": ctx.via_platform_role,
     }
-
-
-# ------------------------------------------------------------------------- admin
-
-
-@admin_router.get("/tenants")
-async def admin_list_tenants(
-    _: Annotated[AuthUser, Depends(require_platform_role("admin", "superadmin"))],
-    q: Annotated[str | None, Query(max_length=100)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> dict[str, Any]:
-    items, total = await service.list_tenants(q, limit, offset)
-    return {"items": [tenant_payload(t) for t in items], "total": total, "limit": limit, "offset": offset}
-
