@@ -26,10 +26,10 @@ import {
   updatePack,
   type PackDetail,
 } from "./api";
-import { SaveBar, Section, TextAreaField, UnsavedGuard } from "./FormBits";
+import { FormSkeleton, SaveBar, Section, TextAreaField, UnsavedGuard } from "./FormBits";
 import { ImagesSection } from "./ImagesSection";
 import type { TagDraft } from "./itemDraft";
-import { FormSkeleton } from "./ItemPage";
+
 import { ItemPicker } from "./ItemPicker";
 import { TagChipsInput } from "./TagChipsInput";
 import { draftKey } from "./uploads";

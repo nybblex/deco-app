@@ -228,6 +228,16 @@ handlers.push(
       { status: 201 },
     );
   }),
+  // Reservas: lo que pide el inicio y el shell (los tests de reservas instalan su propio fake).
+  http.get("*/api/tenants/:slug/bookings/upcoming", () => HttpResponse.json([])),
+  http.get("*/api/tenants/:slug/calendar", ({ request }) => {
+    const u = new URL(request.url);
+    return HttpResponse.json({
+      start: u.searchParams.get("start"),
+      end: u.searchParams.get("end"),
+      items: [],
+    });
+  }),
   http.get("*/api/tenants/:slug/audit", () =>
     HttpResponse.json({ items: [], total: 0, limit: 20, offset: 0 }),
   ),

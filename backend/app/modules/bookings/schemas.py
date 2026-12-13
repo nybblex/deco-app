@@ -81,6 +81,7 @@ class CustomerOut(BaseModel):
     email: str | None
     notes: str | None
     booking_count: int
+    last_booking_at: datetime | None  # fecha de evento de su reserva más reciente
     created_at: datetime
     updated_at: datetime
 
@@ -163,8 +164,9 @@ class LineOut(BaseModel):
     pack: ItemRefOut | None
     description: str
     quantity: int
-    unit_price: str
+    unit_price: str  # congelado al agregarla
     line_total: str
+    catalog_price: str | None  # item/pack: el precio de hoy en el catálogo (referencia); custom: null
     components: list[LineComponentOut]  # solo pack: la copia de cuando se agregó
     availability: list[LineAvailability]  # solo en borrador, cotizada y confirmada
 

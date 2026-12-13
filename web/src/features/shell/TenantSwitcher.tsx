@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { Check, ChevronsUpDown, Store } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -32,7 +32,11 @@ export function TenantSwitcher({
   const [query, setQuery] = useState("");
   const { options, loading } = useTenantOptions(query);
   const navigate = useNavigate();
-  const { section } = useParams({ strict: false }) as { section?: string };
+  // La sección actual: el segmento después del negocio (/{slug}/calendar → "calendar").
+  const pathname = useRouterState({ select: (st) => st.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  const at = current ? parts.indexOf(current.slug) : -1;
+  const section = at >= 0 ? parts[at + 1] : undefined;
 
   const select = (slug: string) => {
     setOpen(false);

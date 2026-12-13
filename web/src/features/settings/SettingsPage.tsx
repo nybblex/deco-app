@@ -15,18 +15,24 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTenantFormat } from "@/features/session/useFormat";
-import { isOwnerLevel } from "@/lib/permissions";
+import { BookingSettingsCard } from "@/features/bookings/SettingsCard";
+import { canManage, isOwnerLevel } from "@/lib/permissions";
 import { isNonEmpty } from "@/lib/validation";
 
 const PAGE = 20;
 
-/** /console/{slug}/settings (OWNER_LEVEL): datos del negocio y su actividad. */
+/**
+ * /console/{slug}/settings: datos del negocio y su actividad (OWNER_LEVEL) y Reservas (MANAGE:
+ * porcentaje de seña y si se retiene al cancelar).
+ */
 export function SettingsPage() {
   const { t } = useTranslation();
   const { slug } = useParams({ from: "/app/$slug/settings" });
   const tenant = useQuery(tenantQuery(slug));
+  const fmt = useTenantFormat(tenant.data);
   if (!tenant.data) return null;
-  if (!isOwnerLevel(tenant.data.role)) {
+  const owner = isOwnerLevel(tenant.data.role);
+  if (!canManage(tenant.data.role)) {
     return (
       <Card className="mx-auto max-w-3xl">
         <CardHeader>
@@ -39,11 +45,14 @@ export function SettingsPage() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <h1 className="text-3xl font-semibold">{t("settings.title")}</h1>
-      <TenantForm
-        key={`${tenant.data.name}|${tenant.data.timezone}|${tenant.data.default_locale}|${tenant.data.country}`}
-        tenant={tenant.data}
-      />
-      <Activity slug={slug} tenant={tenant.data} />
+      {owner ? (
+        <TenantForm
+          key={`${tenant.data.name}|${tenant.data.timezone}|${tenant.data.default_locale}|${tenant.data.country}`}
+          tenant={tenant.data}
+        />
+      ) : null}
+      <BookingSettingsCard slug={slug} locale={fmt.locale} />
+      {owner ? <Activity slug={slug} tenant={tenant.data} /> : null}
     </div>
   );
 }

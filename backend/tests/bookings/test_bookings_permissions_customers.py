@@ -162,6 +162,12 @@ async def test_clientes(shop):  # noqa: F811
     assert err["params"] == {"count": 1}
     d = await o.get(f"/customers/{c['id']}")
     assert d["booking_count"] == 1 and [x["id"] for x in d["bookings"]] == [b["id"]]
+    assert d["last_booking_at"] == b["event_start"]
+    listed = {x["name"]: x for x in (await o.get("/customers"))["items"]}
+    assert (listed["Sofía Hernández"]["booking_count"], listed["Sofía Hernández"]["last_booking_at"]) == (
+        1, b["event_start"],
+    )
+    assert (listed["Ana"]["booking_count"], listed["Ana"]["last_booking_at"]) == (0, None)
     await o.delete(f"/customers/{ana['id']}")
     await o.error("GET", f"/customers/{ana['id']}", 404, "bookings.customer_not_found")
     # Al vuelo con un teléfono que ya existe: 409 con el cliente (la UI ofrece usarlo)
@@ -197,6 +203,7 @@ async def test_listado_filtros_y_proximos(shop):  # noqa: F811
     assert await codes(customer_id=sofia["id"]) == ["R-0001"]
     assert await codes(q="r-0002") == ["R-0002"] and await codes(q="R2") == ["R-0002"]
     assert await codes(q="sofía") == ["R-0001"] and await codes(q="boda") == ["R-0002"]
+    assert await codes(q="7012 3456") == ["R-0001"]  # el teléfono, escrito de otra forma
     assert await codes(sort="setup_start") == ["R-0001", "R-0002", "R-0003"]
     page = await o.get("/bookings", params={"limit": 2, "offset": 2})
     assert (page["total"], [x["code"] for x in page["items"]]) == (3, ["R-0001"])

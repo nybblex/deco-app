@@ -25,6 +25,9 @@
   --color-danger-foreground: var(--deco-color-danger-foreground);
   --color-danger-muted: var(--deco-color-danger-muted);
   --color-danger-muted-foreground: var(--deco-color-danger-muted-foreground);
+  --color-warning: var(--deco-color-warning);
+  --color-warning-muted: var(--deco-color-warning-muted);
+  --color-warning-muted-foreground: var(--deco-color-warning-muted-foreground);
   --color-border: var(--deco-color-border);
   --color-input: var(--deco-color-input);
   --color-ring: var(--deco-color-ring);

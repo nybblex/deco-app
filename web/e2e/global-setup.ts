@@ -3,8 +3,8 @@
  * - un superadmin creado con la CLI (`python -m app.cli create-platform-user`, como en un droplet);
  * - dos negocios creados con la CLI (`create-tenant`);
  * - el owner del primero acepta su invitación por la API (queda con un solo negocio);
- * - catálogo de ejemplo en el primero (`seed-demo-catalog --force`) y un seller invitado por el
- *   owner (para el modo lectura).
+ * - catálogo y reservas de ejemplo en el primero (`seed-demo-catalog` y `seed-demo-bookings`,
+ *   con `--force`), y un seller y un logistics invitados por el owner (modo lectura y permisos).
  * Se guardan en e2e/.state.json para los tests.
  */
 import { execFileSync } from "node:child_process";
@@ -108,6 +108,7 @@ export default async function globalSetup() {
   const admin = { email: `e2e-admin-${run}@deco.test`, name: `Admin ${run}` };
   const owner = { email: `e2e-owner-${run}@deco.test`, name: `Owner ${run}` };
   const seller = { email: `e2e-seller-${run}@deco.test`, name: `Seller ${run}` };
+  const logistics = { email: `e2e-logistics-${run}@deco.test`, name: `Logistics ${run}` };
   // delta: negocio aparte con su owner, para suspender/reactivar sin tocar los demás.
   const deltaOwner = { email: `e2e-owner-d-${run}@deco.test`, name: `Owner D ${run}` };
   const tenants = [
@@ -133,12 +134,14 @@ export default async function globalSetup() {
 
   // Catálogo: el de ejemplo en alfa (33 elementos, etiquetas, categorías y packs) y un seller.
   cli(["seed-demo-catalog", "--tenant", tenants[0]!.slug, "--force"]);
+  cli(["seed-demo-bookings", "--tenant", tenants[0]!.slug, "--force"]);
   await accept(await invite(owner.email, tenants[0]!.slug, seller.email, "seller"), seller.name);
+  await accept(await invite(owner.email, tenants[0]!.slug, logistics.email, "logistics"), logistics.name);
 
   writeFileSync(
     STATE_FILE,
     JSON.stringify(
-      { run, password: PASSWORD, superadmin, admin, owner, seller, deltaOwner, tenants, delta },
+      { run, password: PASSWORD, superadmin, admin, owner, seller, logistics, deltaOwner, tenants, delta },
       null,
       2,
     ),

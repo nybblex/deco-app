@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -169,5 +170,16 @@ export function UnsavedGuard({ when, skip }: { when: boolean; skip?: RefObject<b
       danger
       onConfirm={() => blocker.proceed?.()}
     />
+  );
+}
+
+/** Ficha cargando (catálogo y reservas). */
+export function FormSkeleton() {
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-4" aria-busy="true">
+      <Skeleton className="h-10 w-2/3" />
+      <Skeleton className="h-48 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
   );
 }
