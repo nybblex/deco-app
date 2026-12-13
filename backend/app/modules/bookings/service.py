@@ -219,7 +219,8 @@ async def get_customer(ctx: TenantContext, customer_id: UUID) -> dict[str, Any]:
             select(Booking).where(Booking.tenant_id == tid, Booking.customer_id == c.id).order_by(Booking.number.desc())
         )).all()
         summaries = await _summaries(s, ctx, list(rows), tz)
-        return {**cust.payload(c, len(rows)), "bookings": summaries}
+        stats = (await cust.booking_stats(s, tid, [c.id])).get(c.id, cust.Stats())
+        return {**cust.payload(c, stats, tz), "bookings": summaries}
 
 
 # ===================================================================== reservas
@@ -345,6 +346,9 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
             "pack": {"id": str(pack.id), "code": pack.code, "name": pack.name, "status": pack.status} if pack else None,
             "description": line.description, "quantity": line.quantity,
             "unit_price": money(line.unit_price), "line_total": money(line.line_total),
+            # Precio de hoy en el catálogo (referencia: el de la línea queda congelado).
+            "catalog_price": money(items[line.item_id].rental_price) if line.item_id
+            else money(pack.price) if pack else None,
             "components": [
                 {"item": item_ref(cp.item_id), "quantity": cp.quantity, "total_quantity": cp.quantity * line.quantity}
                 for cp in sorted(comps[line.id], key=lambda cp: items[cp.item_id].name)
@@ -393,6 +397,14 @@ class BookingFilters:
     sort: str = "-number"
 
 
+def _phone_digits(q: str) -> list:
+    """El teléfono escrito con espacios o guiones ("7012 3456") contra el guardado ("+50370123456")."""
+    digits = re.sub(r"\D", "", q)
+    if len(digits) < 4:
+        return []
+    return [func.regexp_replace(Customer.phone, r"\D", "", "g").like(f"%{digits}%")]
+
+
 _NUMBER_Q = re.compile(r"^\s*(?:r-?)?0*(\d{1,9})\s*$", re.IGNORECASE)
 
 
@@ -413,7 +425,7 @@ async def list_bookings(ctx: TenantContext, f: BookingFilters, limit: int, offse
             Booking.title.ilike(p, escape="\\"),
             Booking.customer_id.in_(select(Customer.id).where(
                 Customer.tenant_id == tid,
-                or_(Customer.name.ilike(p, escape="\\"), Customer.phone.ilike(p, escape="\\")),
+                or_(Customer.name.ilike(p, escape="\\"), Customer.phone.ilike(p, escape="\\"), *_phone_digits(f.q)),
             )),
         ]
         m = _NUMBER_Q.match(f.q)

@@ -9,8 +9,11 @@ Teléfono: se guarda normalizado para que el mismo número escrito de dos formas
 """
 
 import re
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -67,13 +70,22 @@ def _email(value: str | None) -> str | None:
     return validate_email(value) if value else None
 
 
-def payload(c: Customer, booking_count: int | None = None) -> dict[str, Any]:
+@dataclass(frozen=True)
+class Stats:
+    booking_count: int = 0
+    last_booking_at: datetime | None = None  # event_start de la reserva más reciente
+
+
+def payload(c: Customer, stats: Stats | None, tz: ZoneInfo) -> dict[str, Any]:
+    """Instantes en la zona del negocio."""
     out = {
         "id": str(c.id), "name": c.name, "phone": c.phone, "email": c.email, "notes": c.notes,
-        "created_at": c.created_at.isoformat(), "updated_at": c.updated_at.isoformat(),
+        "created_at": c.created_at.astimezone(tz).isoformat(), "updated_at": c.updated_at.astimezone(tz).isoformat(),
     }
-    if booking_count is not None:
-        out["booking_count"] = booking_count
+    if stats is not None:
+        last = stats.last_booking_at
+        out["booking_count"] = stats.booking_count
+        out["last_booking_at"] = last.astimezone(tz).isoformat() if last else None
     return out
 
 
@@ -139,17 +151,18 @@ async def create_in(s: AsyncSession, ctx: TenantContext, data: dict[str, Any]) -
 
 async def create_customer(ctx: TenantContext, data: dict[str, Any]) -> dict[str, Any]:
     async with ctx.session() as s:
-        return payload(await create_in(s, ctx, data), 0)
+        return payload(await create_in(s, ctx, data), Stats(), ZoneInfo(ctx.tenant.timezone))
 
 
-async def booking_counts(s: AsyncSession, tenant_id: UUID, ids: list[UUID]) -> dict[UUID, int]:
+async def booking_stats(s: AsyncSession, tenant_id: UUID, ids: list[UUID]) -> dict[UUID, Stats]:
+    """Cantidad de reservas (de cualquier estado) y la fecha de evento de la más reciente."""
     if not ids:
         return {}
     rows = await s.execute(
-        select(Booking.customer_id, func.count()).where(Booking.tenant_id == tenant_id, Booking.customer_id.in_(ids))
-        .group_by(Booking.customer_id)
+        select(Booking.customer_id, func.count(), func.max(Booking.event_start))
+        .where(Booking.tenant_id == tenant_id, Booking.customer_id.in_(ids)).group_by(Booking.customer_id)
     )
-    return {cid: int(n) for cid, n in rows.all()}
+    return {cid: Stats(int(n), last) for cid, n, last in rows.all()}
 
 
 async def list_customers(ctx: TenantContext, q: str | None, limit: int, offset: int) -> dict[str, Any]:
@@ -169,9 +182,9 @@ async def list_customers(ctx: TenantContext, q: str | None, limit: int, offset: 
         rows = (await s.scalars(
             select(Customer).where(*conds).order_by(func.lower(Customer.name), Customer.id).limit(limit).offset(offset)
         )).all()
-        counts = await booking_counts(s, tid, [c.id for c in rows])
+        stats = await booking_stats(s, tid, [c.id for c in rows])
         return {
-            "items": [payload(c, counts.get(c.id, 0)) for c in rows],
+            "items": [payload(c, stats.get(c.id, Stats()), ZoneInfo(ctx.tenant.timezone)) for c in rows],
             "total": int(total or 0), "limit": limit, "offset": offset,
         }
 
@@ -200,7 +213,7 @@ async def update_customer(ctx: TenantContext, customer_id: UUID, changes: dict[s
         await s.refresh(c)
         if changed:
             s.add(ctx.audit("bookings.customer_updated", "customer", str(c.id), {"name": c.name, "fields": changed}))
-        return payload(c, (await booking_counts(s, tid, [c.id])).get(c.id, 0))
+        return payload(c, (await booking_stats(s, tid, [c.id])).get(c.id, Stats()), ZoneInfo(ctx.tenant.timezone))
 
 
 async def delete_customer(ctx: TenantContext, customer_id: UUID) -> None:
@@ -208,7 +221,7 @@ async def delete_customer(ctx: TenantContext, customer_id: UUID) -> None:
     tid = ctx.tenant.id
     async with ctx.session() as s:
         c = await get_row(s, tid, customer_id, lock=True)
-        n = (await booking_counts(s, tid, [c.id])).get(c.id, 0)
+        n = (await booking_stats(s, tid, [c.id])).get(c.id, Stats()).booking_count
         if n:
             raise DomainError("bookings.customer_has_bookings", {"count": n}, status_code=409)
         s.add(ctx.audit("bookings.customer_deleted", "customer", str(c.id), {"name": c.name}))

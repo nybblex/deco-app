@@ -18,7 +18,7 @@ describe("menú del negocio según el rol", () => {
   it.each([
     ["owner", true, true],
     ["broker", true, true],
-    ["manager", true, false],
+    ["manager", true, true],
     ["seller", false, false],
     ["logistics", false, false],
   ])("%s: Equipo=%s, Configuración=%s, sin Admin", async (role, team, settings) => {
@@ -26,8 +26,12 @@ describe("menú del negocio según el rol", () => {
     expect(nav.queryByRole("link", { name: tr("nav.team") }) !== null).toBe(team);
     expect(nav.queryByRole("link", { name: tr("nav.settings") }) !== null).toBe(settings);
     expect(nav.queryByRole("link", { name: tr("nav.admin") })).not.toBeInTheDocument();
+    // Reservas para todos, arriba del catálogo
+    const links = nav.getAllByRole("link").map((l) => l.textContent);
+    expect(links.indexOf(tr("nav.bookings_list"))).toBeLessThan(links.indexOf(tr("nav.catalog_items")));
+    expect(nav.getByRole("link", { name: tr("nav.bookings_calendar") })).toBeInTheDocument();
     // Todos los ítems llevan ícono (también los "Próximamente")
-    for (const item of nav.getAllByText((_, el) => el?.getAttribute("aria-disabled") === "true")) {
+    for (const item of nav.queryAllByText((_, el) => el?.getAttribute("aria-disabled") === "true")) {
       expect(item.querySelector("svg")).not.toBeNull();
     }
   });

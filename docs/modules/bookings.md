@@ -4,7 +4,8 @@ Reservas de cada negocio: clientes, eventos con elementos y packs del catálogo 
 fechas de montaje, evento y retiro, disponibilidad de stock, seña y pagos.
 
 - **Entrega R1**: modelo de datos (migración 0007), disponibilidad, servicio, API, cron de
-  autocompletado, seed de ejemplo y tests. Las pantallas van en la R2.
+  autocompletado, seed de ejemplo y tests.
+- **Entrega R2**: pantallas en la console (`web/src/features/bookings/`). Ver "Console (R2)".
 
 Código:
 - `backend/app/modules/bookings/`:
@@ -212,16 +213,16 @@ params}}`); las respuestas de escritura traen `warnings` con el texto en el idio
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| GET | `/customers?q=&limit=&offset=` | Clientes paginados, con `booking_count`. |
+| GET | `/customers?q=&limit=&offset=` | Clientes paginados, con `booking_count` y `last_booking_at` (fecha de evento de la más reciente). |
 | POST | `/customers` | Alta. |
 | GET | `/customers/{id}` | Con sus reservas. |
 | PATCH | `/customers/{id}` | Edición. |
 | DELETE | `/customers/{id}` | 409 si tiene reservas. |
-| GET | `/bookings?status=&start=&end=&customer_id=&q=&conflict=&sort=&limit=&offset=` | `status` repetible; `start`/`end`: las que se solapan con la ventana; `q`: número (`R-0012`, `R12`), título, nombre o teléfono del cliente; `conflict`: con o sin conflicto; `sort`: `-number` (default), `number`, `setup_start`, `event_start`, `updated_at` (con o sin `-`). |
+| GET | `/bookings?status=&start=&end=&customer_id=&q=&conflict=&sort=&limit=&offset=` | `status` repetible; `start`/`end`: las que se solapan con la ventana; `q`: número (`R-0012`, `R12`), título, nombre o teléfono del cliente (también escrito con espacios o guiones); `conflict`: con o sin conflicto; `sort`: `-number` (default), `number`, `setup_start`, `event_start`, `updated_at` (con o sin `-`). |
 | POST | `/bookings` | Alta en borrador (puede traer líneas y cliente al vuelo). |
 | GET | `/bookings/upcoming?days=14` | Cotizadas y confirmadas entre ahora y `days` días (montaje a retiro), liviano. |
 | GET / PATCH | `/bookings/settings` | Configuración (`deposit_percent`, `retain_deposit_on_cancel`; `next_code` informativo). |
-| GET | `/bookings/{id}` | Con líneas (disponibilidad por línea), pagos, saldo y `warnings`. |
+| GET | `/bookings/{id}` | Con líneas (disponibilidad por línea y `catalog_price`, el precio de hoy en el catálogo como referencia), pagos, saldo y `warnings`. |
 | PATCH | `/bookings/{id}` | Datos, fechas, cliente y seña; `force` para mover una confirmada sin stock. |
 | PUT | `/bookings/{id}/lines` | `{lines, force}`: reemplaza las líneas. |
 | POST | `/bookings/{id}/transition` | `{to, force?, cancel_reason?, deposit_retained?}`. |
@@ -232,6 +233,60 @@ params}}`); las respuestas de escritura traen `warnings` con el texto en el idio
 
 Disponibilidad y calendario van en `/api/tenants/{slug}/availability` y `/calendar` (sin
 `/bookings`), como en el diseño.
+
+## Console (R2)
+
+Pensada para Lari armando una cotización desde el celular mientras habla con el cliente por
+WhatsApp, con lenguaje del rubro (Reserva, Cotización, Montaje, Retiro, Seña, Saldo, Flete).
+
+| Ruta (`/console/{slug}/...`) | Pantalla |
+|---|---|
+| `/` | Inicio: "Próximos eventos" (14 días: fecha, cliente, estado, montaje y saldo) y "Nueva cotización". |
+| `/bookings` | Listado: pestañas (Activas, Cotizaciones, Confirmadas, Borradores, Realizadas, Canceladas), fechas (esta semana, este mes, próximos 30 días o rango), búsqueda, "Solo con conflicto" y orden, todo en la URL. |
+| `/bookings/new`, `/bookings/{id}` | Ficha (la misma para crear y editar). `?customer=` arranca con ese cliente; `?from=` duplica otra. |
+| `/calendar` | Semana por elemento (desktop) y agenda por día (celular). `?week=&cat=&q=&quoted=1`. |
+| `/customers`, `/customers/{id}` | Clientes: listado y ficha con historial. |
+| `/settings` | "Reservas": porcentaje de seña y "Retener la seña si se cancela" (MANAGE; los datos del negocio y la actividad siguen siendo de OWNER_LEVEL). |
+
+- **Horarios:** todo se muestra y se carga en la zona del negocio, no en la del navegador
+  (`time.ts`, con Intl y `timeZone`). Si el navegador está en otra hora, aparece "Horario de El
+  Salvador" al lado de las horas.
+- **Fechas del evento:** fecha + hora de inicio y fin (si el fin es anterior al inicio, termina
+  al día siguiente). Montaje 3 h antes y retiro 2 h después por defecto (constantes en
+  `time.ts`); siguen al evento mientras no se tocan. Línea de tiempo montaje → evento → retiro.
+- **Cliente:** buscador por nombre o teléfono, o "Nuevo cliente" en el momento (nombre y
+  teléfono). Si el teléfono ya es de otro: "Usar a {nombre}". La tarjeta muestra el link de
+  WhatsApp (`wa.me`) cuando el número está en formato internacional.
+- **Elementos:** buscador de elementos y packs (miniatura, precio y disponibilidad para la
+  ventana). Con fechas, cada línea consulta `/availability` (debounce de 400 ms, excluyendo la
+  propia reserva): "3 disponibles", "1 de 3 disponible" (ámbar: otras reservas usan parte) o "Sin
+  stock: R-0008 usa 2" (rojo, con link). En un pack, el componente más justo, con el detalle
+  desplegable. Cantidad, quitar y subir/bajar. El precio de una línea de elemento o pack es de
+  solo lectura; si el catálogo cambió, se ve "Hoy en el catálogo: $X".
+- **Líneas libres:** "Agregar flete", "Agregar armado", "Agregar descuento" (se carga en
+  positivo y se manda negativo) y "Otra".
+- **Totales** en vivo, en centavos (mismo redondeo que el backend); al guardar se muestra lo que
+  devuelve la API. Seña en % o monto fijo, con "Volver al 50 %".
+- **Acciones** según estado y rol, en la barra fija de abajo (total, saldo, acción principal y
+  "Más acciones"): Guardar borrador, Marcar como cotizada, Confirmar (desde un borrador hace las
+  dos transiciones en un clic), Volver a cotización (avisa que libera el stock), Marcar realizada
+  (después del evento) y Cancelar (motivo obligatorio y "Retener la seña"). Con cambios sin
+  guardar, cada acción guarda primero. Un 409 por stock abre un diálogo con el detalle por
+  elemento y las reservas que lo ocupan; MANAGE ve además "Confirmar igual (sobreventa)".
+- **Pagos** en cualquier estado: registrar (monto sugerido: la seña si no hay pagos, si no el
+  saldo; fecha de hoy en el negocio) y borrar (MANAGE, con confirmación).
+- **Solo lectura:** realizadas y canceladas (salvo pagos) y todo para logistics. Una sobreventa
+  forzada muestra un aviso arriba.
+- **Copiar resumen:** texto plano para WhatsApp con fecha, elementos, total, seña y saldo.
+  **Duplicar:** abre una cotización nueva con el mismo cliente, título, lugar y elementos (a
+  precios de hoy; lo archivado no se copia), sin fechas ni pagos.
+- **Calendario:** filas por elemento (los que tienen reservas esa semana, o los de una categoría
+  o búsqueda), bloques del montaje al retiro con cliente y cantidad (confirmadas sólidas;
+  cotizadas punteadas, con un switch) y el uso de cada día contra el stock ("2/3", en rojo si se
+  pasa). En el celular, la agenda agrupa por el día del negocio en que empieza el montaje (cuando
+  salen los elementos), con lo que sale desplegable.
+- **Query keys:** todo bajo `["tenant", slug, "bookings", ...]`; cualquier cambio de una reserva
+  invalida esa raíz (ficha, listados, calendario, próximos y disponibilidad de otras abiertas).
 
 ## Datos de ejemplo
 

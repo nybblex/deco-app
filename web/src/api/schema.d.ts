@@ -2012,6 +2012,8 @@ export interface components {
       notes: string | null;
       /** Booking Count */
       booking_count: number;
+      /** Last Booking At */
+      last_booking_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -2063,6 +2065,8 @@ export interface components {
       notes: string | null;
       /** Booking Count */
       booking_count: number;
+      /** Last Booking At */
+      last_booking_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -2606,6 +2610,8 @@ export interface components {
       unit_price: string;
       /** Line Total */
       line_total: string;
+      /** Catalog Price */
+      catalog_price: string | null;
       /** Components */
       components: components["schemas"]["LineComponentOut"][];
       /** Availability */

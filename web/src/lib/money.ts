@@ -68,9 +68,12 @@ export function moneyToInput(value: string | null | undefined, locale: string): 
   return `${int}${decimalSeparator(locale)}${dec.padEnd(2, "0").slice(0, 2)}`;
 }
 
+/** "12.50" → 1250n; también negativos ("-10.50" → -1050n, descuentos). */
 export function toCents(value: string): bigint {
-  const [int = "0", dec = ""] = value.split(".");
-  return BigInt(int) * 100n + BigInt(dec.padEnd(2, "0").slice(0, 2) || "0");
+  const neg = value.startsWith("-");
+  const [int = "0", dec = ""] = (neg ? value.slice(1) : value).split(".");
+  const cents = BigInt(int || "0") * 100n + BigInt(dec.padEnd(2, "0").slice(0, 2) || "0");
+  return neg ? -cents : cents;
 }
 
 export function fromCents(cents: bigint): string {

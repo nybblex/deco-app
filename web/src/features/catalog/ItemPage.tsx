@@ -19,7 +19,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 
 import {
@@ -36,7 +35,7 @@ import {
   type Warning,
 } from "./api";
 import { CategorySelect } from "./CategorySelect";
-import { SaveBar, Section, TextAreaField, UnsavedGuard, Warnings } from "./FormBits";
+import { FormSkeleton, SaveBar, Section, TextAreaField, UnsavedGuard, Warnings } from "./FormBits";
 import { ImagesSection } from "./ImagesSection";
 import {
   draftFromItem,
@@ -64,16 +63,6 @@ export function ItemPage() {
   if (item.isPending) return <FormSkeleton />;
   if (item.isError) return <QueryError error={item.error} onRetry={() => void item.refetch()} />;
   return <ItemForm key={itemId} item={item.data} />;
-}
-
-export function FormSkeleton() {
-  return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-4" aria-busy="true">
-      <Skeleton className="h-10 w-2/3" />
-      <Skeleton className="h-48 w-full" />
-      <Skeleton className="h-64 w-full" />
-    </div>
-  );
 }
 
 function ItemForm({ item }: { item: ItemDetail | null }) {

@@ -4,6 +4,7 @@ import { cleanup } from "@testing-library/react";
 
 import { initI18n, setLocale } from "@/i18n";
 
+import { resetBookings } from "./bookings";
 import { resetCatalog } from "./catalog";
 import { resetDb, server } from "./server";
 
@@ -34,6 +35,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 beforeEach(() => {
   resetDb();
   resetCatalog();
+  resetBookings();
   setLocale("es");
 });
 afterEach(() => {

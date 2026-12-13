@@ -9,6 +9,7 @@ const alertVariants = cva("rounded-md px-3 py-2 text-sm", {
       danger: "bg-danger-muted text-danger-muted-foreground",
       success: "bg-success-muted text-success-muted-foreground",
       info: "bg-muted text-foreground",
+      warning: "bg-warning-muted text-warning-muted-foreground",
     },
   },
   defaultVariants: { variant: "danger" },

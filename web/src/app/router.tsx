@@ -19,6 +19,11 @@
  *   /console/$slug/catalog/packs[/new|/$packId] PacksPage, PackPage
  *   /console/$slug/catalog/categories         CategoriesPage
  *   /console/$slug/catalog/tags               TagsPage
+ *   /console/$slug/bookings                   BookingsPage (pestañas y filtros en la URL)
+ *   /console/$slug/bookings/new?from=&customer= BookingPage (SELL; si no, vuelve al listado)
+ *   /console/$slug/bookings/$bookingId        BookingPage (lectura sin SELL)
+ *   /console/$slug/calendar?week=&cat=&q=&quoted= CalendarPage
+ *   /console/$slug/customers[/$customerId]    CustomersPage, CustomerPage
  *   /console/$slug/$section                   TenantShell > SectionPage   (las que llegan después)
  */
 import type { QueryClient } from "@tanstack/react-query";
@@ -41,6 +46,12 @@ import { BusinessesPage } from "@/features/admin/BusinessesPage";
 import { UserDetailPage } from "@/features/admin/UserDetailPage";
 import { UsersPage } from "@/features/admin/UsersPage";
 import { AccountPage } from "@/features/auth/AccountPage";
+import {
+  parseBookingSearch,
+  parseCalendarSearch,
+  parseCustomerSearch,
+  parseNewBookingSearch,
+} from "@/features/bookings/search";
 import { parseItemSearch, parsePackSearch } from "@/features/catalog/search";
 import { InvitePage } from "@/features/auth/InvitePage";
 import { LoginPage } from "@/features/auth/LoginPage";
@@ -52,7 +63,7 @@ import { TenantHomePage } from "@/features/tenants/TenantHomePage";
 import { TenantShell } from "@/features/tenants/TenantShell";
 import { SettingsPage } from "@/features/settings/SettingsPage";
 import { TeamPage } from "@/features/team/TeamPage";
-import { canManage } from "@/lib/permissions";
+import { canManage, canSell } from "@/lib/permissions";
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -282,6 +293,67 @@ export const tagsRoute = createRoute({
   component: catalogPage("TagsPage"),
 });
 
+// ---------------------------------------------------------------------- reservas
+// Otro chunk aparte (formularios, calendario): se baja al entrar a reservas.
+const bookingsPage = (name: keyof typeof import("@/features/bookings/pages")) =>
+  lazyRouteComponent(() => import("@/features/bookings/pages"), name);
+
+export const bookingsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "bookings",
+  component: Outlet,
+});
+
+export const bookingsListRoute = createRoute({
+  getParentRoute: () => bookingsRoute,
+  path: "/",
+  validateSearch: parseBookingSearch,
+  component: bookingsPage("BookingsPage"),
+});
+
+export const bookingNewRoute = createRoute({
+  getParentRoute: () => bookingsRoute,
+  path: "new",
+  validateSearch: parseNewBookingSearch,
+  // Logistics solo lee: la pantalla de alta vuelve al listado.
+  beforeLoad: async ({ context, params }) => {
+    let role: string | undefined;
+    try {
+      role = (await context.queryClient.ensureQueryData(tenantQuery(params.slug))).role;
+    } catch {
+      return;
+    }
+    if (!canSell(role)) throw redirect({ to: "/$slug/bookings", params: { slug: params.slug } });
+  },
+  component: bookingsPage("BookingPage"),
+});
+
+export const bookingRoute = createRoute({
+  getParentRoute: () => bookingsRoute,
+  path: "$bookingId",
+  component: bookingsPage("BookingPage"),
+});
+
+export const calendarRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "calendar",
+  validateSearch: parseCalendarSearch,
+  component: bookingsPage("CalendarPage"),
+});
+
+export const customersRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "customers",
+  validateSearch: parseCustomerSearch,
+  component: bookingsPage("CustomersPage"),
+});
+
+export const customerRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: "customers/$customerId",
+  component: bookingsPage("CustomerPage"),
+});
+
 export const sectionRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: "$section",
@@ -316,6 +388,10 @@ const routeTree = rootRoute.addChildren([
         categoriesRoute,
         tagsRoute,
       ]),
+      bookingsRoute.addChildren([bookingsListRoute, bookingNewRoute, bookingRoute]),
+      calendarRoute,
+      customersRoute,
+      customerRoute,
       sectionRoute,
     ]),
   ]),

@@ -12,6 +12,8 @@ async def test_precio_congelado(shop):  # noqa: F811
     await cat.patch(f"/packs/{shop.pack['id']}", {"price": "1.00"})
     d = await o.get(f"/bookings/{b['id']}")
     assert [x["unit_price"] for x in d["lines"]] == ["35.00", "60.00"] and d["total"] == "130.00"
+    # El precio de hoy queda de referencia en cada línea
+    assert [x["catalog_price"] for x in d["lines"]] == ["99.00", "1.00"]
     # Reordenar y cambiar cantidades conserva el precio; una línea nueva toma el vigente
     d = await o.put(f"/bookings/{b['id']}/lines", {"lines": [
         {"id": d["lines"][1]["id"], "quantity": 1}, {"id": d["lines"][0]["id"], "quantity": 3, "description": "Arcos"},

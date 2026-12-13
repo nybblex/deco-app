@@ -14,6 +14,7 @@ export interface E2EState {
   admin: Person;
   owner: Person;
   seller: Person;
+  logistics: Person;
   deltaOwner: Person;
   tenants: { slug: string; name: string }[];
   delta: { slug: string; name: string };

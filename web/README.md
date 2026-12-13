@@ -12,7 +12,8 @@ src/
   features/       pantallas: auth (login, invitación, cuenta, contraseña), tenants (selector,
                   shell, inicio), shell (selector de negocio, menú de usuario, navegación),
                   team (equipo), settings (configuración y actividad), admin (negocios, usuarios,
-                  auditoría), catalog (elementos, fotos, packs, categorías y etiquetas)
+                  auditoría), catalog (elementos, fotos, packs, categorías y etiquetas),
+                  bookings (reservas, calendario, clientes)
   components/     componentes compartidos; ui/ = shadcn/ui (Button, Dialog, Command...)
   i18n/ locales/  react-i18next + catálogos es/en (claves planas con namespace)
   theme/          tokens.json (theme "Rosé") → variables CSS; Tailwind las lee en index.css
@@ -104,13 +105,28 @@ aparte (`pages.ts`, `lazyRouteComponent`). Diseño en
   pantallas. Formularios con estado local (`itemDraft.ts`), sin librería de formularios.
 - Tests: `test/catalog.ts` es el catálogo falso de msw (`installCatalogApi()`).
 
+## Reservas (`src/features/bookings/`)
+
+Pantallas en `/console/{slug}/bookings`, `/calendar` y `/customers`, en otro chunk aparte
+(`pages.ts`). Diseño en [docs/modules/bookings.md](../docs/modules/bookings.md#console-r2).
+
+- `time.ts`: fechas y horas **en la zona del negocio** (nunca la del navegador), ventana por
+  defecto (montaje 3 h antes y retiro 2 h después: `SETUP_BEFORE_HOURS`, `PICKUP_AFTER_HOURS`).
+- `logic.ts`: totales en centavos, nivel de disponibilidad, resumen para WhatsApp, agenda y
+  bloques del calendario (sin React, con tests).
+- `draft.ts`: el borrador de la ficha y su traducción a la API (líneas existentes con `id`).
+- `api.ts`: query keys bajo `["tenant", slug, "bookings", ...]`; `invalidateBookings` refresca
+  ficha, listados, calendario, próximos eventos y disponibilidad de una vez.
+- Tests: `test/bookings.ts` son las reservas falsas de msw (`installBookingsApi()`).
+
 ## e2e (Playwright)
 
 Contra el stack local: `compose.dev.yml` (api, S3 local, Hatchet Lite y worker: el catálogo sube
 y procesa fotos de verdad) + el build de la console servido con `vite preview`. En cada corrida,
 el setup crea con la CLI un superadmin y los negocios, el owner del primero acepta su invitación,
-se carga el catálogo de ejemplo en ese negocio y el owner invita a un seller (datos nuevos cada
-vez: `e2e/.state.json`).
+se cargan el catálogo y las reservas de ejemplo en ese negocio y el owner invita a un seller y a
+un logistics (datos nuevos cada vez: `e2e/.state.json`). El spec de reservas corre con el
+navegador en Buenos Aires (el negocio está en El Salvador).
 
 ```bash
 ../scripts/dev-hatchet-token.sh          # Hatchet Lite + token en ../.env

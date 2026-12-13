@@ -7199,6 +7199,18 @@
             "type": "integer",
             "title": "Booking Count"
           },
+          "last_booking_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Booking At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7225,6 +7237,7 @@
           "email",
           "notes",
           "booking_count",
+          "last_booking_at",
           "created_at",
           "updated_at",
           "bookings"
@@ -7344,6 +7357,18 @@
             "type": "integer",
             "title": "Booking Count"
           },
+          "last_booking_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Booking At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7356,7 +7381,17 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "phone", "email", "notes", "booking_count", "created_at", "updated_at"],
+        "required": [
+          "id",
+          "name",
+          "phone",
+          "email",
+          "notes",
+          "booking_count",
+          "last_booking_at",
+          "created_at",
+          "updated_at"
+        ],
         "title": "CustomerOut"
       },
       "CustomerPatchIn": {
@@ -9076,6 +9111,17 @@
             "type": "string",
             "title": "Line Total"
           },
+          "catalog_price": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalog Price"
+          },
           "components": {
             "items": {
               "$ref": "#/components/schemas/LineComponentOut"
@@ -9102,6 +9148,7 @@
           "quantity",
           "unit_price",
           "line_total",
+          "catalog_price",
           "components",
           "availability"
         ],

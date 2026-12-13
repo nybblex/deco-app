@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { tenantQuery } from "@/api/queries";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { UpcomingCard } from "@/features/bookings/UpcomingCard";
 import { useTenantFormat } from "@/features/session/useFormat";
 import { countryName } from "@/lib/countries";
 import { currencyName, formatCurrency, formatTime } from "@/lib/format";
@@ -28,6 +29,7 @@ export function TenantHomePage() {
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">
       <h1 className="text-3xl font-semibold">{tenant.name}</h1>
+      <UpcomingCard />
       <Card>
         <CardHeader>
           <CardTitle>{t("tenant_home.card_title")}</CardTitle>
