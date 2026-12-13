@@ -4,7 +4,7 @@ Montos: strings decimales ("25.00"); un JSON number en un monto da 422. Instante
 offset (sin offset, 422); salen en la zona horaria del negocio.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
@@ -22,7 +22,11 @@ Text500 = Annotated[str, Field(max_length=500)]
 Quantity = Annotated[int, Field(ge=1, le=100_000)]
 
 BookingStatus = Literal["draft", "quoted", "confirmed", "completed", "cancelled"]
-LineKind = Literal["item", "pack", "custom"]
+LineKind = Literal["item", "pack", "custom", "logistics", "logistics_surcharge"]
+LogisticsConcept = Literal["transport_out", "transport_back", "setup", "teardown"]
+LocalTime = Annotated[
+    str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", examples=["19:00"], description="Hora local del negocio (HH:MM)"),
+]
 PaymentKind = Literal["deposit", "balance", "other", "refund"]
 PaymentMethod = Literal["transfer", "cash", "card", "other"]
 BookingSort = Literal[
@@ -98,7 +102,11 @@ class CustomersPage(BaseModel):
 
 class LineIn(_In):
     """Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian
-    cantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`."""
+    cantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`.
+
+    Logística (`logistics`, `logistics_surcharge`): la genera el servicio. Con `id` se respeta
+    (precio y descripción, solo MANAGE; la cantidad no cambia); sin `id` se ignora; si no viene,
+    se conserva."""
 
     id: UUID | None = None
     kind: LineKind | None = None
@@ -111,11 +119,15 @@ class LineIn(_In):
     @model_validator(mode="after")
     def _shape(self):
         if self.id is not None:
-            if self.kind is not None or self.item_id is not None or self.pack_id is not None:
+            if self.item_id is not None or self.pack_id is not None:
+                raise ValueError("an existing line keeps its kind, item and pack")
+            if self.kind is not None and self.kind not in ("logistics", "logistics_surcharge"):
                 raise ValueError("an existing line keeps its kind, item and pack")
             return self
         if self.kind is None:
             raise ValueError("kind is required for a new line")
+        if self.kind in ("logistics", "logistics_surcharge"):
+            return self  # se ignora
         expected = {"item": (True, False), "pack": (False, True), "custom": (False, False)}[self.kind]
         if (self.item_id is not None, self.pack_id is not None) != expected:
             raise ValueError(f"a {self.kind} line needs exactly its own reference")
@@ -167,6 +179,8 @@ class LineOut(BaseModel):
     unit_price: str  # congelado al agregarla
     line_total: str
     catalog_price: str | None  # item/pack: el precio de hoy en el catálogo (referencia); custom: null
+    logistics_concept: LogisticsConcept | None  # solo logistics y logistics_surcharge
+    edited: bool  # logística cambiada a mano (MANAGE): un recálculo la pisa
     components: list[LineComponentOut]  # solo pack: la copia de cuando se agregó
     availability: list[LineAvailability]  # solo en borrador, cotizada y confirmada
 
@@ -188,6 +202,7 @@ class BookingIn(_In):
     deposit_percent: Percent | None = None  # default: el del negocio
     deposit_amount: Money | None = None  # fija la seña a mano
     lines: Lines | None = None
+    zone_id: UUID | None = None  # sin zona: sin logística (p. ej. retiro en el local)
 
     @model_validator(mode="after")
     def _one_customer(self):
@@ -215,6 +230,7 @@ class BookingPatchIn(_Patch):
     notes: LongText | None = None
     deposit_percent: Percent | None = None
     deposit_amount: Money | None = None  # null = volver a calcularla con el porcentaje
+    zone_id: UUID | None = None  # null = sin zona; solo activas (o la que ya tenía)
     force: bool = False  # en una confirmada sin stock al mover fechas: guardar igual (MANAGE)
 
 
@@ -262,6 +278,7 @@ class BookingOut(BaseModel):
     balance: str  # total − paid_total
     has_conflict: bool  # algún elemento no alcanza (solo borrador, cotizada y confirmada)
     overbooking_forced: bool
+    quote_expires_at: datetime | None  # al cotizar: fin del día de hoy + quote_validity_days
     created_at: datetime
     updated_at: datetime
 
@@ -273,9 +290,17 @@ class BookingsPage(BaseModel):
     offset: int
 
 
+class ZoneRef(BaseModel):
+    id: UUID
+    name: str
+    active: bool
+
+
 class BookingDetail(BookingOut):
     venue_notes: str | None
     notes: str | None
+    zone: ZoneRef | None
+    logistics_edited: bool  # alguna línea de logística editada a mano (un recálculo la pisa)
     subtotal: str  # Σ líneas positivas
     discount_total: str  # Σ |líneas negativas|
     deposit_percent: str
@@ -361,14 +386,121 @@ class CalendarOut(BaseModel):
 # ------------------------------------------------------------------ configuración
 
 
+ValidityDays = Annotated[int, Field(ge=1, le=60)]
+Minutes = Annotated[int, Field(ge=0, le=1440)]
+
+
 class SettingsOut(BaseModel):
     deposit_percent: str
     retain_deposit_on_cancel: bool
     next_number: int
     next_code: str
+    quote_validity_days: int
+    setup_duration_minutes: int  # el montaje empieza esto antes del evento (propuesta de la pantalla)
+    teardown_duration_minutes: int  # el retiro termina esto después del evento
 
 
 class SettingsPatchIn(_Patch):
-    NOT_NULL = ("deposit_percent", "retain_deposit_on_cancel")
+    NOT_NULL = (
+        "deposit_percent", "retain_deposit_on_cancel", "quote_validity_days", "setup_duration_minutes",
+        "teardown_duration_minutes",
+    )
     deposit_percent: Percent | None = None
     retain_deposit_on_cancel: bool | None = None
+    quote_validity_days: ValidityDays | None = None
+    setup_duration_minutes: Minutes | None = None
+    teardown_duration_minutes: Minutes | None = None
+
+
+# -------------------------------------------------------- zonas y recargos horarios
+
+
+def _to_time(value: str | None) -> time | None:
+    return None if value is None else time.fromisoformat(value)
+
+
+class ZoneIn(_In):
+    name: Name
+    transport_out_price: Money = "0"
+    transport_back_price: Money = "0"
+    setup_price: Money = "0"
+    teardown_price: Money = "0"
+    active: bool = True
+
+
+class ZonePatchIn(_Patch):
+    NOT_NULL = ("name", "transport_out_price", "transport_back_price", "setup_price", "teardown_price", "active")
+    name: Name | None = None
+    transport_out_price: Money | None = None
+    transport_back_price: Money | None = None
+    setup_price: Money | None = None
+    teardown_price: Money | None = None
+    active: bool | None = None
+
+
+class ZoneOrderIn(_In):
+    ids: Annotated[list[UUID], Field(max_length=500)]  # todas las zonas, en el orden nuevo
+
+
+class ZoneOut(BaseModel):
+    id: UUID
+    name: str
+    active: bool
+    sort_order: int
+    transport_out_price: str
+    transport_back_price: str
+    setup_price: str
+    teardown_price: str
+    in_use: bool  # alguna reserva la usa: no se puede borrar, solo desactivar
+
+
+class SurchargeIn(_In):
+    """Franja `[start_time, end_time)` en hora local; si start > end cruza la medianoche."""
+
+    name: Name
+    start_time: LocalTime
+    end_time: LocalTime
+    transport_out_extra: Money = "0"
+    transport_back_extra: Money = "0"
+    setup_extra: Money = "0"
+    teardown_extra: Money = "0"
+    active: bool = True
+
+    def data(self) -> dict[str, Any]:
+        out = self.model_dump()
+        out["start_time"], out["end_time"] = _to_time(self.start_time), _to_time(self.end_time)
+        return out
+
+
+class SurchargePatchIn(_Patch):
+    NOT_NULL = (
+        "name", "start_time", "end_time", "transport_out_extra", "transport_back_extra", "setup_extra",
+        "teardown_extra", "active",
+    )
+    name: Name | None = None
+    start_time: LocalTime | None = None
+    end_time: LocalTime | None = None
+    transport_out_extra: Money | None = None
+    transport_back_extra: Money | None = None
+    setup_extra: Money | None = None
+    teardown_extra: Money | None = None
+    active: bool | None = None
+
+    def changes(self) -> dict[str, Any]:
+        out = super().changes()
+        for key in ("start_time", "end_time"):
+            if key in out:
+                out[key] = _to_time(out[key])
+        return out
+
+
+class SurchargeOut(BaseModel):
+    id: UUID
+    name: str
+    start_time: str  # HH:MM
+    end_time: str
+    active: bool
+    transport_out_extra: str
+    transport_back_extra: str
+    setup_extra: str
+    teardown_extra: str

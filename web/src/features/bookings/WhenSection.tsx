@@ -10,10 +10,10 @@ import { cn } from "@/lib/utils";
 
 import { ZoneNote } from "./Bits";
 import {
-  PICKUP_AFTER_HOURS,
   resolveWindow,
-  SETUP_BEFORE_HOURS,
+  splitMinutes,
   updateWhen,
+  type Durations,
   type LocalDateTime,
   type WhenDraft,
   type WhenError,
@@ -28,6 +28,7 @@ export function WhenSection({
   onWhen,
   readOnly,
   submitted,
+  durations,
 }: {
   title: string;
   onTitle: (v: string) => void;
@@ -35,10 +36,18 @@ export function WhenSection({
   onWhen: (w: WhenDraft) => void;
   readOnly: boolean;
   submitted: boolean;
+  /** Tiempos del negocio: el montaje y el retiro que se proponen. */
+  durations: Durations;
 }) {
   const { t } = useTranslation();
   const { tz } = useBookings();
-  const set = (patch: Partial<WhenDraft>) => onWhen(updateWhen(when, patch, tz));
+  const set = (patch: Partial<WhenDraft>) => onWhen(updateWhen(when, patch, tz, durations));
+  const duration = (total: number) => {
+    const { hours, minutes } = splitMinutes(total);
+    const p = { hours: String(hours), minutes: String(minutes) };
+    if (!hours) return t("bookings.duration.minutes", p);
+    return minutes ? t("bookings.duration.hours_minutes", p) : t("bookings.duration.hours", p);
+  };
   const resolved = resolveWindow(when, tz);
   const error: WhenError | null = "error" in resolved ? resolved.error : null;
   const showError = error && (submitted || error !== "incomplete");
@@ -83,7 +92,9 @@ export function WhenSection({
         <DateTimeField
           label={t("bookings.form.setup")}
           hint={
-            when.setupAuto ? t("bookings.form.setup_hint", { hours: String(SETUP_BEFORE_HOURS) }) : undefined
+            when.setupAuto
+              ? t("bookings.form.setup_hint", { duration: duration(durations.setupMinutes) })
+              : undefined
           }
           value={when.setup}
           readOnly={readOnly}
@@ -93,7 +104,7 @@ export function WhenSection({
           label={t("bookings.form.pickup")}
           hint={
             when.pickupAuto
-              ? t("bookings.form.pickup_hint", { hours: String(PICKUP_AFTER_HOURS) })
+              ? t("bookings.form.pickup_hint", { duration: duration(durations.teardownMinutes) })
               : undefined
           }
           value={when.pickup}

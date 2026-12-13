@@ -1,9 +1,9 @@
-"""Reservas y clientes de un negocio: /api/tenants/{slug}/{bookings,customers,availability,calendar}
-(lógica en service.py).
+"""Reservas y clientes de un negocio: /api/tenants/{slug}/{bookings,customers,availability,calendar,
+booking-zones,booking-surcharges} (lógica en service.py y logistics.py).
 
 Leer: cualquier miembro. Clientes, borradores, cotizaciones, confirmar y registrar pagos: SELL.
 Forzar sobreventa y cancelar una confirmada (lo chequea el servicio), borrar pagos y cambiar la
-configuración: MANAGE.
+configuración, zonas y recargos por horario: MANAGE. Recalcular la logística: SELL.
 """
 
 from typing import Annotated, Any
@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.core.i18n import get_locale, t
-from app.modules.bookings import service
+from app.modules.bookings import logistics, service
 from app.modules.bookings.schemas import (
     AvailabilityOut,
     BookingDetail,
@@ -32,7 +32,14 @@ from app.modules.bookings.schemas import (
     PaymentIn,
     SettingsOut,
     SettingsPatchIn,
+    SurchargeIn,
+    SurchargeOut,
+    SurchargePatchIn,
     TransitionIn,
+    ZoneIn,
+    ZoneOrderIn,
+    ZoneOut,
+    ZonePatchIn,
 )
 from app.modules.platform.deps import (
     ANY_MEMBER,
@@ -182,6 +189,14 @@ async def transition(booking_id: UUID, body: TransitionIn, ctx: Sell, request: R
     ))
 
 
+@router.post("/bookings/{booking_id}/logistics/recalculate")
+async def recalculate_logistics(booking_id: UUID, ctx: Sell, request: Request) -> BookingDetail:
+    """Regenera las líneas de logística con las zonas y recargos de hoy (borrador y cotizada; en
+    otro estado, 409 `bookings.logistics_frozen`). Pisa las editadas a mano: aviso
+    `bookings.warning.logistics_overwritten`."""
+    return await _with_messages(request, await service.recalculate_logistics(ctx, booking_id))
+
+
 @router.post("/bookings/{booking_id}/payments", status_code=201)
 async def add_payment(booking_id: UUID, body: PaymentIn, ctx: Sell, request: Request) -> BookingDetail:
     """Devuelve la reserva con el saldo actualizado."""
@@ -224,3 +239,61 @@ async def calendar(
     """Por elemento, los bloques de reservas de la ventana (confirmadas y, si se pide, cotizadas)."""
     lo, hi = _bounds(ctx, start, end)
     return await service.calendar(ctx, lo, hi, item_ids or (), category_id, include_quoted)
+
+
+# ============================================================ zonas y recargos
+
+
+@router.get("/booking-zones", tags=["booking-zones"])
+async def list_zones(ctx: Member, active: bool | None = None) -> list[ZoneOut]:
+    """En el orden del negocio."""
+    return await logistics.list_zones(ctx, active)
+
+
+@router.post("/booking-zones", status_code=201, tags=["booking-zones"])
+async def create_zone(body: ZoneIn, ctx: Manage) -> ZoneOut:
+    """409 `bookings.zone_name_taken` si el nombre ya existe (sin distinguir mayúsculas)."""
+    return await logistics.create_zone(ctx, body.model_dump())
+
+
+# Antes que /booking-zones/{zone_id}.
+@router.put("/booking-zones/order", tags=["booking-zones"])
+async def reorder_zones(body: ZoneOrderIn, ctx: Manage) -> list[ZoneOut]:
+    """Todas las zonas en el orden nuevo, en una transacción (409 si falta o sobra alguna)."""
+    return await logistics.reorder_zones(ctx, body.ids)
+
+
+@router.patch("/booking-zones/{zone_id}", tags=["booking-zones"])
+async def update_zone(zone_id: UUID, body: ZonePatchIn, ctx: Manage) -> ZoneOut:
+    """Desactivar (`active: false`): no se puede elegir en reservas nuevas; las que la usan la conservan."""
+    return await logistics.update_zone(ctx, zone_id, body.changes())
+
+
+@router.delete("/booking-zones/{zone_id}", status_code=204, tags=["booking-zones"])
+async def delete_zone(zone_id: UUID, ctx: Manage) -> Response:
+    """409 `bookings.zone_in_use` si alguna reserva la usa: desactivarla."""
+    await logistics.delete_zone(ctx, zone_id)
+    return Response(status_code=204)
+
+
+@router.get("/booking-surcharges", tags=["booking-surcharges"])
+async def list_surcharges(ctx: Member) -> list[SurchargeOut]:
+    return await logistics.list_surcharges(ctx)
+
+
+@router.post("/booking-surcharges", status_code=201, tags=["booking-surcharges"])
+async def create_surcharge(body: SurchargeIn, ctx: Manage) -> SurchargeOut:
+    """422 `bookings.surcharge_empty` si inicio = fin; 409 `bookings.surcharge_overlap` si se superpone
+    con otra activa."""
+    return await logistics.create_surcharge(ctx, body.data())
+
+
+@router.patch("/booking-surcharges/{surcharge_id}", tags=["booking-surcharges"])
+async def update_surcharge(surcharge_id: UUID, body: SurchargePatchIn, ctx: Manage) -> SurchargeOut:
+    return await logistics.update_surcharge(ctx, surcharge_id, body.changes())
+
+
+@router.delete("/booking-surcharges/{surcharge_id}", status_code=204, tags=["booking-surcharges"])
+async def delete_surcharge(surcharge_id: UUID, ctx: Manage) -> Response:
+    await logistics.delete_surcharge(ctx, surcharge_id)
+    return Response(status_code=204)

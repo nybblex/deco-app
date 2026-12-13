@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Clock, TriangleAlert } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "@/components/ui/badge";
@@ -7,7 +8,14 @@ import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import type { BookingStatus, Usage } from "./api";
-import { STATUS_VARIANT, availabilityLevel, topUsages, type AvailabilityLevel } from "./logic";
+import {
+  STATUS_VARIANT,
+  availabilityLevel,
+  quoteExpiry,
+  topUsages,
+  type AvailabilityLevel,
+  type ExpiryLevel,
+} from "./logic";
 import { msToZoned } from "./time";
 import { useBookings } from "./useBookings";
 
@@ -16,6 +24,26 @@ export function StatusBadge({ status }: { status: BookingStatus }) {
   return (
     <Badge variant={STATUS_VARIANT[status]} data-status={status}>
       {t(`bookings.status.${status}`)}
+    </Badge>
+  );
+}
+
+const EXPIRY_VARIANT: Record<ExpiryLevel, "outline" | "warning" | "danger"> = {
+  ok: "outline",
+  soon: "warning",
+  expired: "danger",
+};
+
+/** "Vence el 16/12" de una cotizada: ámbar si vence hoy o mañana, rojo si ya venció. */
+export function ExpiryBadge({ expiresAt }: { expiresAt: string }) {
+  const { t } = useTranslation();
+  const { tz, locale } = useBookings();
+  const [now] = useState(() => Date.now());
+  const level = quoteExpiry(expiresAt, tz, now);
+  const date = formatDateTime(expiresAt, locale, tz, { day: "2-digit", month: "2-digit" });
+  return (
+    <Badge variant={EXPIRY_VARIANT[level]} data-testid="quote-expiry" data-level={level}>
+      {t(level === "expired" ? "bookings.expiry.expired" : "bookings.expiry.expires", { date })}
     </Badge>
   );
 }

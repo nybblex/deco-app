@@ -230,6 +230,8 @@ handlers.push(
   }),
   // Reservas: lo que pide el inicio y el shell (los tests de reservas instalan su propio fake).
   http.get("*/api/tenants/:slug/bookings/upcoming", () => HttpResponse.json([])),
+  http.get("*/api/tenants/:slug/booking-zones", () => HttpResponse.json([])),
+  http.get("*/api/tenants/:slug/booking-surcharges", () => HttpResponse.json([])),
   http.get("*/api/tenants/:slug/calendar", ({ request }) => {
     const u = new URL(request.url);
     return HttpResponse.json({

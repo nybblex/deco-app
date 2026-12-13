@@ -15,6 +15,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTenantFormat } from "@/features/session/useFormat";
+import { SurchargesCard, ZonesCard } from "@/features/bookings/LogisticsSettings";
 import { BookingSettingsCard } from "@/features/bookings/SettingsCard";
 import { canManage, isOwnerLevel } from "@/lib/permissions";
 import { isNonEmpty } from "@/lib/validation";
@@ -23,7 +24,7 @@ const PAGE = 20;
 
 /**
  * /console/{slug}/settings: datos del negocio y su actividad (OWNER_LEVEL) y Reservas (MANAGE:
- * porcentaje de seña y si se retiene al cancelar).
+ * seña, vencimiento y tiempos, zonas y recargos por horario).
  */
 export function SettingsPage() {
   const { t } = useTranslation();
@@ -52,6 +53,8 @@ export function SettingsPage() {
         />
       ) : null}
       <BookingSettingsCard slug={slug} locale={fmt.locale} />
+      <ZonesCard slug={slug} currency={tenant.data.currency} locale={fmt.locale} />
+      <SurchargesCard slug={slug} currency={tenant.data.currency} locale={fmt.locale} />
       {owner ? <Activity slug={slug} tenant={tenant.data} /> : null}
     </div>
   );

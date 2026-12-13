@@ -5,11 +5,31 @@
  *   congelado y la copia de los componentes del pack (ver docs/modules/bookings.md).
  * - Las líneas nuevas toman el precio del catálogo al guardar (el que se ve es de referencia).
  * - El descuento se carga en positivo y se manda negativo (línea libre con `discount`).
+ * - Logística (`logistics*`): la genera el backend según la zona y los horarios. Se muestra
+ *   aparte; solo MANAGE cambia precio y descripción. Nunca se crea ni se borra desde acá: las que
+ *   no se mandan en `PUT /lines` se conservan.
  */
 import { toCents } from "@/lib/money";
 
-import type { BookingDetail, BookingIn, BookingPatch, LineIn } from "./api";
-import { emptyWhen, msToIso, type BookingWindow, type WhenDraft, whenFromBooking } from "./time";
+import {
+  isLogistics,
+  logisticsRecalculates,
+  type BookingDetail,
+  type BookingIn,
+  type BookingPatch,
+  type BookingStatus,
+  type LineIn,
+  type LogisticsConcept,
+} from "./api";
+import {
+  DEFAULT_DURATIONS,
+  emptyWhen,
+  msToIso,
+  type BookingWindow,
+  type Durations,
+  type WhenDraft,
+  whenFromBooking,
+} from "./time";
 
 export type CustomKind = "freight" | "setup" | "discount" | "other";
 
@@ -18,7 +38,7 @@ export interface LineDraft {
   key: string;
   /** Línea existente en el servidor. */
   id?: string;
-  kind: "item" | "pack" | "custom";
+  kind: "item" | "pack" | "custom" | "logistics" | "logistics_surcharge";
   /** Elemento o pack. */
   ref?: {
     id: string;
@@ -38,6 +58,9 @@ export interface LineDraft {
   catalogPrice?: string | null;
   /** Pack: la copia de sus componentes (existente) o null si es nueva (se usan los actuales). */
   components?: { item_id: string; name: string; quantity: number }[] | null;
+  /** Logística: concepto y si alguien con MANAGE la cambió a mano. */
+  concept?: LogisticsConcept | null;
+  edited?: boolean;
 }
 
 export interface CustomerPick {
@@ -50,6 +73,8 @@ export interface BookingDraft {
   customer: CustomerPick | null;
   title: string;
   when: WhenDraft;
+  /** Zona de logística; null = sin zona (p. ej. retiro en el local). */
+  zoneId: string | null;
   venue_address: string;
   venue_notes: string;
   notes: string;
@@ -68,6 +93,7 @@ export function emptyDraft(depositPercent = "50.00"): BookingDraft {
     customer: null,
     title: "",
     when: emptyWhen(),
+    zoneId: null,
     venue_address: "",
     venue_notes: "",
     notes: "",
@@ -81,11 +107,16 @@ export function emptyDraft(depositPercent = "50.00"): BookingDraft {
 
 const abs = (v: string) => (v.startsWith("-") ? v.slice(1) : v);
 
-export function draftFromBooking(b: BookingDetail, tz: string): BookingDraft {
+export function draftFromBooking(
+  b: BookingDetail,
+  tz: string,
+  durations: Durations = DEFAULT_DURATIONS,
+): BookingDraft {
   return {
     customer: { id: b.customer.id, name: b.customer.name, phone: b.customer.phone },
     title: b.title,
-    when: whenFromBooking(b, tz),
+    when: whenFromBooking(b, tz, durations),
+    zoneId: b.zone?.id ?? null,
     venue_address: b.venue_address ?? "",
     venue_notes: b.venue_notes ?? "",
     notes: b.notes ?? "",
@@ -106,6 +137,8 @@ export function draftFromBooking(b: BookingDetail, tz: string): BookingDraft {
           l.kind === "pack"
             ? l.components.map((c) => ({ item_id: c.item.id, name: c.item.name, quantity: c.quantity }))
             : null,
+        concept: l.logistics_concept,
+        edited: l.edited,
       };
     }),
     depositMode: b.deposit_manual ? "amount" : "percent",
@@ -116,8 +149,9 @@ export function draftFromBooking(b: BookingDetail, tz: string): BookingDraft {
 }
 
 /**
- * Duplicar: mismo cliente, título, lugar y elementos (como líneas nuevas: a precios de hoy), sin
- * fechas ni pagos. Lo archivado no se copia (no se puede agregar a una reserva).
+ * Duplicar: mismo cliente, título, lugar, zona (si sigue activa) y elementos (como líneas
+ * nuevas: a precios de hoy), sin fechas ni pagos. Lo archivado no se copia (no se puede agregar a
+ * una reserva) y la logística tampoco: la genera el backend con la zona y los horarios nuevos.
  */
 export function draftFromDuplicate(
   b: BookingDetail,
@@ -126,6 +160,7 @@ export function draftFromDuplicate(
   const skipped: string[] = [];
   const lines: LineDraft[] = [];
   for (const l of b.lines) {
+    if (isLogistics(l.kind)) continue;
     const ref = l.item ?? l.pack;
     if (ref && ref.status !== "active") {
       skipped.push(ref.name);
@@ -149,6 +184,7 @@ export function draftFromDuplicate(
       ...emptyDraft(depositPercent),
       customer: { id: b.customer.id, name: b.customer.name, phone: b.customer.phone },
       title: b.title,
+      zoneId: b.zone?.active ? b.zone.id : null,
       venue_address: b.venue_address ?? "",
       venue_notes: b.venue_notes ?? "",
       notes: b.notes ?? "",
@@ -170,6 +206,9 @@ export const signedPrice = (l: LineDraft) => {
 export function lineToApi(l: LineDraft): LineIn {
   const quantity = qty(l.quantity) ?? 1;
   const description = l.description.trim() || null;
+  // Logística: la cantidad la ignora el backend (siempre 1).
+  if (l.id && isLogistics(l.kind))
+    return { id: l.id, quantity: 1, description, unit_price: l.price ?? "0.00" };
   if (l.id) {
     return l.kind === "custom"
       ? { id: l.id, quantity, description, unit_price: signedPrice(l) }
@@ -196,6 +235,7 @@ export function createBody(d: BookingDraft, w: BookingWindow, tz: string): Booki
     customer_id: d.customer?.id,
     title: d.title.trim(),
     ...windowIso(w, tz),
+    zone_id: d.zoneId,
     venue_address: opt(d.venue_address),
     venue_notes: opt(d.venue_notes),
     notes: opt(d.notes),
@@ -211,6 +251,7 @@ export function patchBody(base: BookingDraft, d: BookingDraft, w: BookingWindow,
   if (d.customer && d.customer.id !== base.customer?.id) out.customer_id = d.customer.id;
   if (d.title.trim() !== base.title) out.title = d.title.trim();
   if (JSON.stringify(d.when) !== JSON.stringify(base.when)) Object.assign(out, windowIso(w, tz));
+  if (d.zoneId !== base.zoneId) out.zone_id = d.zoneId;
   for (const k of ["venue_address", "venue_notes", "notes"] as const) {
     if (d[k] !== base[k]) out[k] = opt(d[k]);
   }
@@ -227,6 +268,27 @@ export function patchBody(base: BookingDraft, d: BookingDraft, w: BookingWindow,
 
 export const linesChanged = (base: BookingDraft, d: BookingDraft) =>
   JSON.stringify(d.lines.map(lineToApi)) !== JSON.stringify(base.lines.map(lineToApi));
+
+/** Las líneas que no son de logística (elementos, packs y libres), en su orden. */
+export const manualLines = (lines: LineDraft[]) => lines.filter((l) => !isLogistics(l.kind));
+export const logisticsLines = (lines: LineDraft[]) => lines.filter((l) => isLogistics(l.kind));
+
+/**
+ * ¿Guardar este borrador va a regenerar la logística en el backend? En borrador y cotizada,
+ * cuando cambian la zona, el inicio del montaje o el del retiro (= fin del evento).
+ */
+export function logisticsWillRecalc(
+  status: BookingStatus,
+  base: BookingDraft,
+  d: BookingDraft,
+  baseWindow: BookingWindow | null,
+  w: BookingWindow | null,
+): boolean {
+  if (!logisticsRecalculates(status)) return false;
+  if (d.zoneId !== base.zoneId) return true;
+  if (!baseWindow || !w) return false;
+  return w.setup_start !== baseWindow.setup_start || w.event_end !== baseWindow.event_end;
+}
 
 /**
  * Cuánto necesita la reserva de cada elemento (todas las líneas): las de elemento directo y los

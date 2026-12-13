@@ -19,7 +19,8 @@ def _cli(*args: str) -> subprocess.CompletedProcess:
 def _counts(pg) -> dict[str, int]:
     with admin(pg) as c:
         return {t: c.execute(f"SELECT count(*) FROM bookings.{t}").fetchone()[0]
-                for t in ("customers", "bookings", "booking_lines", "booking_line_components", "payments")}
+                for t in ("customers", "bookings", "booking_lines", "booking_line_components", "payments",
+                          "booking_zones", "booking_time_surcharges")}
 
 
 async def test_seed_idempotente(world):  # noqa: F811
@@ -32,7 +33,9 @@ async def test_seed_idempotente(world):  # noqa: F811
 
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.returncode == 0, p.stderr
-    assert p.stdout.strip() == "Seeded demo bookings for tenant demo: created 8 customers, 12 bookings, 11 payments"
+    assert p.stdout.strip() == (
+        "Seeded demo bookings for tenant demo: created 3 zones, 2 surcharges, 8 customers, 12 bookings, 11 payments"
+    )
     first = _counts(world.pg)
     with admin(world.pg) as c:
         statuses = dict(c.execute("SELECT status, count(*) FROM bookings.bookings GROUP BY status").fetchall())
@@ -44,7 +47,9 @@ async def test_seed_idempotente(world):  # noqa: F811
         c.execute("DELETE FROM bookings.bookings WHERE title = 'Primera comunión de Isabella'")
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.returncode == 0, p.stderr
-    assert p.stdout.strip() == "Seeded demo bookings for tenant demo: created 0 customers, 1 bookings, 0 payments"
+    assert p.stdout.strip() == (
+        "Seeded demo bookings for tenant demo: created 0 zones, 0 surcharges, 0 customers, 1 bookings, 0 payments"
+    )
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.stdout.strip() == "Demo bookings for tenant demo are already complete: nothing to do"
     assert _counts(world.pg) == first
@@ -70,6 +75,29 @@ async def test_seed_idempotente(world):  # noqa: F811
     completed = (await api.get("/bookings", params={"status": ["completed"]}))["items"]
     assert all(b["balance"] == "0.00" for b in completed)
     assert (await api.get("/customers"))["total"] == 8
+
+    # Logística: zonas en orden, franjas, la gala con montaje y retiro nocturnos, vencimientos
+    zones = await api.get("/booking-zones")
+    assert [(z["name"], z["transport_out_price"], z["setup_price"]) for z in zones] == [
+        ("San Salvador centro", "25.00", "40.00"), ("Santa Tecla", "35.00", "40.00"),
+        ("Fuera del área metropolitana", "60.00", "50.00"),
+    ]
+    assert [(x["name"], x["start_time"], x["end_time"]) for x in await api.get("/booking-surcharges")] == [
+        ("Madrugada", "00:00", "06:00"), ("Nocturno", "19:00", "00:00"),
+    ]
+    gala = (await api.get("/bookings", params={"q": "Fundación Luz"}))["items"][0]
+    gala = await api.get(f"/bookings/{gala['id']}")
+    assert gala["zone"]["name"] == "San Salvador centro"
+    assert [(x["description"], x["unit_price"]) for x in gala["lines"] if x["kind"].startswith("logistics")] == [
+        ("Transporte de ida — San Salvador centro", "25.00"), ("Recargo horario transporte de ida (Nocturno)", "15.00"),
+        ("Montaje — San Salvador centro", "40.00"), ("Recargo horario montaje (Nocturno)", "15.00"),
+        ("Transporte de vuelta — San Salvador centro", "25.00"),
+        ("Recargo horario transporte de vuelta (Nocturno)", "15.00"),
+        ("Desmontaje — San Salvador centro", "15.00"), ("Recargo horario desmontaje (Nocturno)", "15.00"),
+    ]
+    assert gala["balance"] == "0.00"
+    quoted = (await api.get("/bookings", params={"status": ["quoted"]}))["items"]
+    assert all(b["quote_expires_at"] for b in quoted)
 
 
 async def test_seed_se_niega_fuera_de_demo(world):  # noqa: F811

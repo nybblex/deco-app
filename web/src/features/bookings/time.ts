@@ -6,11 +6,17 @@
  * ("2026-12-19T16:00:00-06:00"), que es lo que recibe la API. Sin librerías: Intl con `timeZone`.
  */
 
-/** Montaje: empieza estas horas antes del evento (más adelante, configuración del negocio). */
-export const SETUP_BEFORE_HOURS = 3;
-/** Retiro: termina estas horas después del fin del evento. */
-export const PICKUP_AFTER_HOURS = 2;
+/**
+ * Tiempos del negocio (Configuración › Reservas): el montaje empieza `setupMinutes` antes del
+ * evento y el retiro termina `teardownMinutes` después. Estos son los defaults del backend.
+ */
+export interface Durations {
+  setupMinutes: number;
+  teardownMinutes: number;
+}
+export const DEFAULT_DURATIONS: Durations = { setupMinutes: 120, teardownMinutes: 30 };
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -163,22 +169,32 @@ export function eventRange(date: string, start: string, end: string, tz: string)
   return { start: s, end: e };
 }
 
-/** Montaje y retiro por defecto: 3 h antes del inicio y 2 h después del fin. */
-export function defaultSetupPickup(eventStart: number, eventEnd: number, tz: string) {
+/** Montaje y retiro por defecto, con los tiempos del negocio. */
+export function defaultSetupPickup(
+  eventStart: number,
+  eventEnd: number,
+  tz: string,
+  d: Durations = DEFAULT_DURATIONS,
+) {
   return {
-    setup: msToZoned(eventStart - SETUP_BEFORE_HOURS * HOUR, tz),
-    pickup: msToZoned(eventEnd + PICKUP_AFTER_HOURS * HOUR, tz),
+    setup: msToZoned(eventStart - d.setupMinutes * MINUTE, tz),
+    pickup: msToZoned(eventEnd + d.teardownMinutes * MINUTE, tz),
   };
 }
 
 /** Aplica un cambio y recalcula montaje y retiro si siguen en automático. */
-export function updateWhen(prev: WhenDraft, patch: Partial<WhenDraft>, tz: string): WhenDraft {
+export function updateWhen(
+  prev: WhenDraft,
+  patch: Partial<WhenDraft>,
+  tz: string,
+  durations: Durations = DEFAULT_DURATIONS,
+): WhenDraft {
   const next = { ...prev, ...patch };
   if (patch.setup) next.setupAuto = false;
   if (patch.pickup) next.pickupAuto = false;
   const range = eventRange(next.date, next.start, next.end, tz);
   if (range && (next.setupAuto || next.pickupAuto)) {
-    const d = defaultSetupPickup(range.start, range.end, tz);
+    const d = defaultSetupPickup(range.start, range.end, tz, durations);
     if (next.setupAuto) next.setup = d.setup;
     if (next.pickupAuto) next.pickup = d.pickup;
   }
@@ -211,6 +227,7 @@ export function resolveWindow(w: WhenDraft, tz: string): { window: BookingWindow
 export function whenFromBooking(
   b: { setup_start: string; event_start: string; event_end: string; pickup_end: string },
   tz: string,
+  d: Durations = DEFAULT_DURATIONS,
 ): WhenDraft {
   const start = isoToZoned(b.event_start, tz);
   const end = isoToZoned(b.event_end, tz);
@@ -221,10 +238,15 @@ export function whenFromBooking(
     setup: isoToZoned(b.setup_start, tz),
     pickup: isoToZoned(b.pickup_end, tz),
     // Si coinciden con los defaults, siguen en automático al mover el evento.
-    setupAuto: Date.parse(b.setup_start) === Date.parse(b.event_start) - SETUP_BEFORE_HOURS * HOUR,
-    pickupAuto: Date.parse(b.pickup_end) === Date.parse(b.event_end) + PICKUP_AFTER_HOURS * HOUR,
+    setupAuto: Date.parse(b.setup_start) === Date.parse(b.event_start) - d.setupMinutes * MINUTE,
+    pickupAuto: Date.parse(b.pickup_end) === Date.parse(b.event_end) + d.teardownMinutes * MINUTE,
   };
 }
 
 export const HOUR_MS = HOUR;
 export const DAY_MS = DAY;
+
+/** 120 → { hours: 2, minutes: 0 } (para "2 h", "1 h 30 min", "45 min"). */
+export function splitMinutes(total: number) {
+  return { hours: Math.floor(total / 60), minutes: total % 60 };
+}

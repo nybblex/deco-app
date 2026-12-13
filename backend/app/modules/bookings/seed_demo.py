@@ -6,6 +6,10 @@ nunca pisa lo que ya está. Las fechas son relativas al día en que se corre, en
 negocio: de la semana pasada a las próximas 6 semanas, en todos los estados. Incluye dos
 confirmadas que se solapan y agotan el stock de un elemento (ARC-001) y una cotización que, por
 eso, hoy da conflicto.
+
+Logística (R3a): tres zonas y dos franjas de recargo (por nombre; no pisa las que ya están).
+Varias reservas tienen zona (y sus líneas de logística), una con montaje nocturno; las
+cotizadas tienen vencimiento (una vence mañana y otra ya venció).
 """
 
 from collections.abc import Sequence
@@ -16,14 +20,15 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import tenant_session
 from app.core.errors import DomainError
 from app.modules.bookings import customers as cust
+from app.modules.bookings import logistics as lg
 from app.modules.bookings import service
-from app.modules.bookings.models import Booking, Customer, Payment
+from app.modules.bookings.models import Booking, Customer, Payment, TimeSurcharge, Zone
 from app.modules.catalog import service as catalog
 from app.modules.catalog.seed_demo import DEMO_SLUG, SeedRefused
 from app.modules.platform import service as platform_service
@@ -46,6 +51,20 @@ CUSTOMERS: Sequence[tuple[str, str, str | None, str | None]] = (
 )
 
 
+# (nombre, ida, vuelta, montaje, desmontaje), en la moneda del negocio
+ZONES: Sequence[tuple[str, str, str, str, str]] = (
+    ("San Salvador centro", "25", "25", "40", "15"),
+    ("Santa Tecla", "35", "35", "40", "15"),
+    ("Fuera del área metropolitana", "60", "60", "50", "20"),
+)
+# (nombre, inicio, fin, extra en cada concepto)
+SURCHARGES: Sequence[tuple[str, time, time, str]] = (
+    ("Nocturno", time(19), time(0), "15"),
+    ("Madrugada", time(0), time(6), "30"),
+)
+SSC, STE, FAM = (z[0] for z in ZONES)
+
+
 @dataclass(frozen=True)
 class DemoBooking:
     customer: str  # teléfono
@@ -58,12 +77,14 @@ class DemoBooking:
     payments: tuple[tuple[str, str, int, str], ...] = ()  # (tipo, "deposit"|"rest"|monto, día, medio)
     hours: tuple[int, int, int, int] = (9, 16, 23, 10)  # montaje, inicio, fin, retiro (día siguiente)
     cancel_reason: str | None = None
+    zone: str | None = None
+    quoted_ago: int = 0  # cotizadas: hace cuántos días se cotizó (para el vencimiento)
 
 
 BOOKINGS: Sequence[DemoBooking] = (
     DemoBooking("7012-3456", "Boda Hernández–López", -6, "completed",
                 (("pack", "PK-BODA", 1), ("item", "LET-001", 1), ("item", "FLO-010", 1)), "Hotel Real, San Salvador",
-                customs=(("Flete y armado", "40.00"),),
+                customs=(("Flete y armado", "40.00"),), zone=SSC,
                 payments=(("deposit", "deposit", -30, "transfer"), ("balance", "rest", -6, "cash"))),
     DemoBooking("7345-6789", "Cumpleaños infantil de Mateo", -3, "completed",
                 (("item", "ARC-003", 1), ("item", "ESF-A30", 6), ("item", "PED-001", 3)), "Casa de la familia, Antiguo Cuscatlán",
@@ -74,12 +95,13 @@ BOOKINGS: Sequence[DemoBooking] = (
     DemoBooking("7012-3456", "Quince años de Valeria", 5, "confirmed",
                 (("item", "ARC-001", 2), ("item", "ESF-R40", 10), ("item", "ESF-R25", 10), ("item", "MES-002", 1),
                  ("item", "SIL-002", 2)), "Club Campestre, Santa Tecla",
-                customs=(("Flete y armado", "35.00"),), payments=(("deposit", "deposit", -8, "transfer"),)),
+                payments=(("deposit", "deposit", -8, "transfer"),), zone=STE),
     DemoBooking("2222-3333", "Lanzamiento de temporada Primavera", 5, "confirmed",
                 (("item", "ARC-001", 1), ("item", "MES-003", 6), ("item", "ILU-001", 4)), "Centro de convenciones",
                 payments=(("deposit", "deposit", -5, "card"),), hours=(7, 10, 14, 20)),
     DemoBooking("7234-5678", "Boda Rivas–Guzmán", 5, "quoted",
-                (("item", "ARC-001", 1), ("item", "TEL-001", 4), ("item", "JAR-001", 10)), "Finca El Encanto"),
+                (("item", "ARC-001", 1), ("item", "TEL-001", 4), ("item", "JAR-001", 10)), "Finca El Encanto",
+                zone=FAM, quoted_ago=2),
     DemoBooking("7345-6789", "Cumpleaños 30 de Gabriela", 12, "confirmed",
                 (("pack", "PK-CUMPLE", 1),), "Terraza del edificio",
                 customs=(("Descuento cliente frecuente", "-10.00"),), payments=(("deposit", "deposit", 1, "cash"),)),
@@ -87,16 +109,16 @@ BOOKINGS: Sequence[DemoBooking] = (
                 (("pack", "PK-BABY", 1), ("item", "TEL-001", 2)), "Restaurante La Pampa"),
     DemoBooking("2555-1234", "Cena de gala Fundación Luz", 26, "confirmed",
                 (("item", "MES-001", 4), ("item", "SIL-001", 40), ("item", "ILU-002", 6), ("item", "TEL-003", 4)),
-                "Museo de Arte, San Salvador", customs=(("Armado nocturno", "60.00"),),
+                "Museo de Arte, San Salvador", zone=SSC, hours=(19, 21, 23, 2),  # montaje y retiro nocturnos
                 payments=(("deposit", "deposit", -2, "transfer"), ("balance", "rest", 0, "transfer"))),
     DemoBooking("7567-8901", "Primera comunión de Isabella", 33, "draft",
                 (("item", "PAN-001", 1), ("item", "JAR-003", 6)), "Parroquia y salón comunal"),
     DemoBooking("7123-4567", "Aniversario Martínez", 40, "confirmed",
                 (("item", "LET-001", 1), ("item", "FLO-010", 1), ("item", "NEO-002", 1)), "Casa de playa, La Libertad",
-                payments=(("deposit", "deposit", 0, "transfer"),)),
+                payments=(("deposit", "deposit", 0, "transfer"),), zone=FAM),
     DemoBooking("2222-3333", "Fiesta de fin de año corporativa", 16, "quoted",
                 (("item", "MES-003", 10), ("item", "ILU-001", 6), ("item", "NEO-001", 1)), "Oficinas Primavera",
-                hours=(14, 18, 23, 9)),
+                hours=(14, 18, 23, 9), zone=SSC, quoted_ago=5),
 )
 
 
@@ -110,7 +132,8 @@ def _when(today: date, tz: ZoneInfo, d: DemoBooking) -> tuple[datetime, datetime
 async def _seed(s: AsyncSession, tenant: platform_service.TenantInfo) -> dict[str, int]:
     tid, tz = tenant.id, ZoneInfo(tenant.timezone)
     today = datetime.now(tz).date()
-    created = {"customers": 0, "bookings": 0, "payments": 0}
+    created = {"zones": 0, "surcharges": 0, "customers": 0, "bookings": 0, "payments": 0}
+    zones = await _seed_logistics(s, tid, created)
 
     codes = {code for d in BOOKINGS for kind, code, _ in d.lines if kind == "item"}
     pack_codes = {code for d in BOOKINGS for kind, code, _ in d.lines if kind == "pack"}
@@ -145,7 +168,7 @@ async def _seed(s: AsyncSession, tenant: platform_service.TenantInfo) -> dict[st
         b = Booking(
             tenant_id=tid, number=st.next_number, customer_id=cid, title=d.title, status="draft",
             setup_start=setup, event_start=start, event_end=end, pickup_end=pickup, venue_address=d.venue,
-            deposit_percent=st.deposit_percent,
+            deposit_percent=st.deposit_percent, zone_id=zones[d.zone] if d.zone else None,
         )
         st.next_number += 1
         s.add(b)
@@ -159,9 +182,13 @@ async def _seed(s: AsyncSession, tenant: platform_service.TenantInfo) -> dict[st
         lines += [{"kind": "custom", "description": desc, "unit_price": price, "quantity": 1} for desc, price in d.customs]
         plans, removed = await service._plan_lines(s, tid, b, lines, item_lock="key_share")
         await service._write_lines(s, tid, b, plans, removed)
+        await service._regenerate_logistics(s, tenant, b, service.Warnings())
         await service._recompute_totals(s, tid, b)
 
         b.status = d.status
+        if d.status == "quoted":
+            quoted_on = datetime.combine(today - timedelta(days=d.quoted_ago), time(12), tz)
+            b.quote_expires_at = service.quote_expiry(quoted_on, tz, st.quote_validity_days)
         if d.status in ("confirmed", "completed"):
             b.confirmed_at = setup - timedelta(days=20)
         if d.status == "completed":
@@ -183,6 +210,42 @@ async def _seed(s: AsyncSession, tenant: platform_service.TenantInfo) -> dict[st
         await s.flush()
         created["bookings"] += 1
     return created
+
+
+async def _seed_logistics(s: AsyncSession, tid: UUID, created: dict[str, int]) -> dict[str, UUID]:
+    """Zonas y franjas por nombre (sin distinguir mayúsculas); devuelve el id de cada zona."""
+    out: dict[str, UUID] = {}
+    last = await s.scalar(select(func.max(Zone.sort_order)).where(Zone.tenant_id == tid))
+    order = -1 if last is None else last
+    for name, out_, back, setup, teardown in ZONES:
+        zid = await s.scalar(select(Zone.id).where(Zone.tenant_id == tid, func.lower(Zone.name) == name.lower()))
+        if zid is None:
+            order += 1
+            z = Zone(tenant_id=tid, name=name, sort_order=order, transport_out_price=Decimal(out_),
+                     transport_back_price=Decimal(back), setup_price=Decimal(setup), teardown_price=Decimal(teardown))
+            s.add(z)
+            await s.flush()
+            zid = z.id
+            created["zones"] += 1
+        out[name] = zid
+    for name, start, end, extra in SURCHARGES:
+        if await s.scalar(select(TimeSurcharge.id).where(
+            TimeSurcharge.tenant_id == tid, func.lower(TimeSurcharge.name) == name.lower(),
+        )) is None:
+            # Si choca con una franja activa que cargó el negocio, entra desactivada (no se superponen).
+            active = [(r.start_time, r.end_time) for r in (await s.scalars(select(TimeSurcharge).where(
+                TimeSurcharge.tenant_id == tid, TimeSurcharge.active.is_(True),
+            ))).all()]
+            value = Decimal(extra)
+            s.add(TimeSurcharge(
+                tenant_id=tid, name=name, start_time=start, end_time=end,
+                active=not any(lg.bands_overlap((start, end), other) for other in active),
+                transport_out_extra=value, transport_back_extra=value, setup_extra=value, teardown_extra=value,
+            ))
+            await s.flush()
+            created["surcharges"] += 1
+    await s.flush()
+    return out
 
 
 async def seed_demo_bookings(slug: str, force: bool = False) -> dict[str, Any]:

@@ -28,6 +28,7 @@ from app.core.db import platform_session, tenant_session
 from app.core.errors import DomainError
 from app.modules.bookings import availability as av
 from app.modules.bookings import customers as cust
+from app.modules.bookings import logistics as lg
 from app.modules.bookings.models import (
     Booking,
     BookingLine,
@@ -35,14 +36,18 @@ from app.modules.bookings.models import (
     LineComponent,
     Payment,
     Settings,
+    Zone,
 )
 from app.modules.catalog import service as catalog
 from app.modules.platform.deps import MANAGE, TenantContext
 from app.modules.platform.models import Tenant
-from app.modules.platform.service import audit_entry, like_pattern
+from app.modules.platform.service import TenantInfo, audit_entry, like_pattern
 
 BOOKING_STATUSES = ("draft", "quoted", "confirmed", "completed", "cancelled")  # = migración 0007
-LINE_KINDS = ("item", "pack", "custom")
+LINE_KINDS = ("item", "pack", "custom", "logistics", "logistics_surcharge")  # = migración 0008
+LOGISTICS_KINDS = frozenset({"logistics", "logistics_surcharge"})
+FREE_KINDS = frozenset({"custom"}) | LOGISTICS_KINDS  # sin elemento ni pack
+RECALC_STATUSES = ("draft", "quoted")  # la logística se regenera; en las demás queda congelada
 PAYMENT_KINDS = ("deposit", "balance", "other", "refund")
 PAYMENT_METHODS = ("transfer", "cash", "card", "other")
 
@@ -164,7 +169,12 @@ def _settings_payload(st: Settings) -> dict[str, Any]:
     return {
         "deposit_percent": money(st.deposit_percent), "retain_deposit_on_cancel": st.retain_deposit_on_cancel,
         "next_number": st.next_number, "next_code": booking_code(st.next_number),
+        "quote_validity_days": st.quote_validity_days, "setup_duration_minutes": st.setup_duration_minutes,
+        "teardown_duration_minutes": st.teardown_duration_minutes,
     }
+
+
+_SETTINGS_INTS = ("quote_validity_days", "setup_duration_minutes", "teardown_duration_minutes")
 
 
 async def get_settings(ctx: TenantContext) -> dict[str, Any]:
@@ -187,6 +197,10 @@ async def update_settings(ctx: TenantContext, changes: dict[str, Any]) -> dict[s
             changed["retain_deposit_on_cancel"] = {"from": st.retain_deposit_on_cancel,
                                                    "to": changes["retain_deposit_on_cancel"]}
             st.retain_deposit_on_cancel = changes["retain_deposit_on_cancel"]
+        for key in _SETTINGS_INTS:  # los rangos los valida el schema (y un CHECK)
+            if changes.get(key) is not None and changes[key] != getattr(st, key):
+                changed[key] = {"from": getattr(st, key), "to": changes[key]}
+                setattr(st, key, changes[key])
         await s.flush()
         await s.refresh(st)
         if changed:
@@ -284,6 +298,7 @@ def _summary(b: Booking, c: Customer, m: Money, has_conflict: bool, currency: st
         "venue_address": b.venue_address, "currency": currency,
         "total": money(b.total), "deposit_amount": money(b.deposit_amount), "paid_total": money(m.paid),
         "balance": money(b.total - m.paid), "has_conflict": has_conflict, "overbooking_forced": b.overbooking_forced,
+        "quote_expires_at": _iso(b.quote_expires_at, tz),
         "created_at": _iso(b.created_at, tz), "updated_at": _iso(b.updated_at, tz),
     }
 
@@ -312,6 +327,7 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
         .order_by(Payment.paid_on, Payment.created_at)
     )).all()
     m = (await _payments_totals(s, tid, [b.id]))[b.id]
+    zone = await s.scalar(select(Zone).where(Zone.tenant_id == tid, Zone.id == b.zone_id)) if b.zone_id else None
 
     # Disponibilidad: lo que necesita la reserva contra lo que dejan las otras confirmadas.
     needs = (await av.booking_needs(s, tid, [b.id]))[b.id]
@@ -346,6 +362,7 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
             "pack": {"id": str(pack.id), "code": pack.code, "name": pack.name, "status": pack.status} if pack else None,
             "description": line.description, "quantity": line.quantity,
             "unit_price": money(line.unit_price), "line_total": money(line.line_total),
+            "logistics_concept": line.logistics_concept, "edited": line.edited,
             # Precio de hoy en el catálogo (referencia: el de la línea queda congelado).
             "catalog_price": money(items[line.item_id].rental_price) if line.item_id
             else money(pack.price) if pack else None,
@@ -359,6 +376,9 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
     return {
         **_summary(b, c, m, any(a["conflict"] for a in avail.values()), ctx.tenant.currency, tz),
         "venue_notes": b.venue_notes, "notes": b.notes,
+        "zone": lg.zone_ref(zone) if zone else None,
+        # Una línea de logística editada a mano se pisa si se recalcula (la pantalla avisa antes).
+        "logistics_edited": any(line.edited for line in lines if line.kind in LOGISTICS_KINDS),
         "subtotal": money(b.subtotal), "discount_total": money(b.discount_total),
         "deposit_percent": money(b.deposit_percent), "deposit_manual": b.deposit_manual,
         "deposit_paid": money(m.deposit_paid), "refunded_total": money(m.refunded),
@@ -481,10 +501,13 @@ class _LinePlan:
     quantity: int
     unit_price: Decimal
     components: tuple[tuple[UUID, int], ...] = ()
+    concept: str | None = None  # solo logística
+    edited: bool = False
 
 
 async def _plan_lines(
     s: AsyncSession, tid: UUID, b: Booking, lines_in: Sequence[dict[str, Any]], *, item_lock: catalog.LockMode,
+    can_manage: bool = False,
 ) -> tuple[list[_LinePlan], list[BookingLine]]:
     """Valida las líneas pedidas y bloquea lo del catálogo que se va a referenciar.
 
@@ -493,7 +516,12 @@ async def _plan_lines(
     - Sin `id`: nueva. `item`/`pack` toma el precio vigente y (pack) copia sus componentes;
       no se pueden agregar archivados.
     Las existentes que no vienen se borran.
+
+    Logística (`logistics*`): las genera el servicio, nunca este PUT. Con `id` se respetan (solo
+    MANAGE cambia precio y descripción, y la línea queda `edited`; la cantidad no cambia); sin
+    `id` se ignoran; las existentes que no vienen se conservan, al final.
     """
+    lines_in = [d for d in lines_in if d.get("id") is not None or d.get("kind") not in LOGISTICS_KINDS]
     current = {line.id: line for line in (await s.scalars(
         select(BookingLine).where(BookingLine.tenant_id == tid, BookingLine.booking_id == b.id)
     )).all()}
@@ -531,7 +559,9 @@ async def _plan_lines(
     plans: list[_LinePlan] = []
     for data in lines_in:
         quantity = data["quantity"]
-        if data.get("id") is not None:
+        if data.get("id") is not None and current[data["id"]].kind in LOGISTICS_KINDS:
+            plans.append(_logistics_plan(current[data["id"]], data, can_manage))
+        elif data.get("id") is not None:
             line = current[data["id"]]
             price = line.unit_price
             if data.get("unit_price") is not None:
@@ -558,19 +588,39 @@ async def _plan_lines(
             if description is None:
                 raise DomainError("bookings.line_description_required")
             plans.append(_LinePlan(None, "custom", None, None, description, quantity, parse_money(data["unit_price"])))
-    removed = [line for lid, line in current.items() if lid not in seen]
+    kept = sorted((line for lid, line in current.items() if lid not in seen and line.kind in LOGISTICS_KINDS),
+                  key=lambda line: (line.position, line.created_at))
+    plans += [_LinePlan(line, line.kind, None, None, line.description, line.quantity, line.unit_price,
+                        concept=line.logistics_concept, edited=line.edited) for line in kept]
+    removed = [line for lid, line in current.items() if lid not in seen and line.kind not in LOGISTICS_KINDS]
     return plans, removed
 
 
-def _line_signature(kind: str, ref: UUID | None, description: str, quantity: int, price: Decimal) -> tuple:
-    return (kind, ref, description, quantity, price)
+def _logistics_plan(line: BookingLine, data: dict[str, Any], can_manage: bool) -> _LinePlan:
+    price = parse_money(data["unit_price"]) if data.get("unit_price") is not None else line.unit_price
+    description = _opt_text(data.get("description")) or line.description
+    edited = line.edited
+    if (price, description) != (line.unit_price, line.description):
+        if not can_manage:
+            raise DomainError("bookings.logistics_line_manage_only", status_code=403)
+        if price < 0:
+            raise DomainError("bookings.line_price_negative")
+        edited = True
+    return _LinePlan(line, line.kind, None, None, description, line.quantity, price,
+                     concept=line.logistics_concept, edited=edited)
+
+
+def _line_signature(
+    kind: str, ref: UUID | None, description: str, quantity: int, price: Decimal, edited: bool = False,
+) -> tuple:
+    return (kind, ref, description, quantity, price, edited)
 
 
 async def _write_lines(s: AsyncSession, tid: UUID, b: Booking, plans: list[_LinePlan], removed: list[BookingLine]) -> bool:
     """Aplica el plan. Devuelve si algo cambió."""
     before = sorted(
         (line.position, _line_signature(line.kind, line.item_id or line.pack_id, line.description, line.quantity,
-                                         line.unit_price))
+                                         line.unit_price, line.edited))
         for line in (await s.scalars(
             select(BookingLine).where(BookingLine.tenant_id == tid, BookingLine.booking_id == b.id)
         )).all()
@@ -585,12 +635,12 @@ async def _write_lines(s: AsyncSession, tid: UUID, b: Booking, plans: list[_Line
         if plan.existing is not None:
             line = plan.existing
             line.position, line.description, line.quantity = position, plan.description, plan.quantity
-            line.unit_price, line.line_total = plan.unit_price, total
+            line.unit_price, line.line_total, line.edited = plan.unit_price, total, plan.edited
         else:
             line = BookingLine(
                 tenant_id=tid, booking_id=b.id, position=position, kind=plan.kind, item_id=plan.item_id,
                 pack_id=plan.pack_id, description=plan.description, quantity=plan.quantity,
-                unit_price=plan.unit_price, line_total=total,
+                unit_price=plan.unit_price, line_total=total, logistics_concept=plan.concept, edited=plan.edited,
             )
             s.add(line)
             await s.flush()
@@ -599,7 +649,7 @@ async def _write_lines(s: AsyncSession, tid: UUID, b: Booking, plans: list[_Line
                     {"tenant_id": tid, "line_id": line.id, "item_id": iid, "quantity": q} for iid, q in plan.components
                 ]))
         after.append((position, _line_signature(plan.kind, plan.item_id or plan.pack_id, plan.description,
-                                                plan.quantity, plan.unit_price)))
+                                                plan.quantity, plan.unit_price, plan.edited)))
     await s.flush()
     return before != sorted(after) or bool(removed)
 
@@ -665,7 +715,8 @@ async def replace_lines(
         b = await _booking(s, tid, booking_id, lock=True)
         _editable(b)
         confirmed = b.status == "confirmed"
-        plans, removed = await _plan_lines(s, tid, b, lines_in, item_lock="update" if confirmed else "key_share")
+        plans, removed = await _plan_lines(s, tid, b, lines_in, item_lock="update" if confirmed else "key_share",
+                                           can_manage=ctx.role in MANAGE)
         changed = await _write_lines(s, tid, b, plans, removed)
         await _recompute_totals(s, tid, b)
         if confirmed and changed:
@@ -678,6 +729,71 @@ async def replace_lines(
             }))
         await s.flush()
         return await _detail(s, ctx, b.id, warnings)
+
+
+# ------------------------------------------------------------------- logística
+
+
+async def _regenerate_logistics(s: AsyncSession, tenant: TenantInfo, b: Booking, warnings: Warnings) -> bool:
+    """Borra las líneas `logistics*` y las genera de nuevo con la zona y las franjas de hoy (las
+    manuales y las de elemento o pack no se tocan). Solo en borrador y cotizada. Devuelve si
+    cambió algo; si pisó líneas editadas a mano, lo avisa."""
+    tid, tz = tenant.id, ZoneInfo(tenant.timezone)
+    current = (await s.scalars(
+        select(BookingLine).where(BookingLine.tenant_id == tid, BookingLine.booking_id == b.id,
+                                  BookingLine.kind.in_(LOGISTICS_KINDS))
+        .order_by(BookingLine.position, BookingLine.created_at)
+    )).all()
+    zone = await s.scalar(select(Zone).where(Zone.tenant_id == tid, Zone.id == b.zone_id)) if b.zone_id else None
+    generated = lg.compute(
+        lg.zone_rates(zone) if zone else None, await lg.active_bands(s, tid) if zone else [],
+        b.setup_start.astimezone(tz), b.event_end.astimezone(tz), lg.describer(tenant.default_locale),
+    )
+    before = [(x.kind, x.logistics_concept, x.description, x.unit_price, x.quantity, x.edited) for x in current]
+    if before == [(g.kind, g.concept, g.description, g.unit_price, 1, False) for g in generated]:
+        return False
+    if any(x.edited for x in current):
+        warnings.add("bookings.warning.logistics_overwritten")
+    if current:
+        await s.execute(delete(BookingLine).where(
+            BookingLine.tenant_id == tid, BookingLine.id.in_([x.id for x in current]),
+        ))
+    last = await s.scalar(select(func.max(BookingLine.position)).where(
+        BookingLine.tenant_id == tid, BookingLine.booking_id == b.id,
+    ))
+    start = 0 if last is None else last + 1
+    for i, g in enumerate(generated):
+        s.add(BookingLine(
+            tenant_id=tid, booking_id=b.id, position=start + i, kind=g.kind, logistics_concept=g.concept,
+            description=g.description, quantity=1, unit_price=g.unit_price, line_total=g.unit_price,
+        ))
+    await s.flush()
+    return True
+
+
+async def recalculate_logistics(ctx: TenantContext, booking_id: UUID) -> dict[str, Any]:
+    """Regenera la logística con la configuración de hoy (zonas y recargos). Borrador y cotizada;
+    en las demás los precios quedan congelados (409)."""
+    tid = ctx.tenant.id
+    warnings = Warnings()
+    async with ctx.session() as s:
+        b = await _booking(s, tid, booking_id, lock=True)
+        if b.status not in RECALC_STATUSES:
+            raise DomainError("bookings.logistics_frozen", {"status": b.status}, status_code=409)
+        if await _regenerate_logistics(s, ctx.tenant, b, warnings):
+            await _recompute_totals(s, tid, b)
+            await s.execute(update(Booking).where(Booking.id == b.id, Booking.tenant_id == tid)
+                            .values(updated_at=func.now()))
+            s.add(ctx.audit("bookings.logistics_recalculated", "booking", str(b.id), {
+                "number": b.number, "total": money(b.total),
+            }))
+        await s.flush()
+        return await _detail(s, ctx, b.id, warnings)
+
+
+def quote_expiry(now: datetime, tz: ZoneInfo, days: int) -> datetime:
+    """Fin del día (23:59:59 en la hora del negocio) de hoy + `days`."""
+    return datetime.combine(now.astimezone(tz).date() + timedelta(days=days), time(23, 59, 59), tz)
 
 
 # ---------------------------------------------------------------- alta y edición
@@ -734,12 +850,15 @@ async def create_booking(ctx: TenantContext, data: dict[str, Any]) -> dict[str, 
             venue_notes=_opt_text(data.get("venue_notes")), notes=_opt_text(data.get("notes")),
             deposit_percent=st.deposit_percent, created_by=ctx.user.id,
         )
+        zone = await lg.zone_for_booking(s, tid, data.get("zone_id"), None)
+        b.zone_id = zone.id if zone else None
         _apply_deposit(b, data, creating=True)
         s.add(b)
         await s.flush()
         if data.get("lines"):
             plans, removed = await _plan_lines(s, tid, b, data["lines"], item_lock="key_share")
             await _write_lines(s, tid, b, plans, removed)
+        await _regenerate_logistics(s, ctx.tenant, b, Warnings())
         await _recompute_totals(s, tid, b)
         _check_manual_deposit(b)
         await s.flush()
@@ -771,6 +890,10 @@ async def update_booking(ctx: TenantContext, booking_id: UUID, changes: dict[str
         for k in dates_changed:
             setattr(b, k, dates[k])
         changed += dates_changed
+        if "zone_id" in changes and changes["zone_id"] != b.zone_id:
+            zone = await lg.zone_for_booking(s, tid, changes["zone_id"], b.zone_id)
+            b.zone_id = zone.id if zone else None
+            changed.append("zone_id")
         if changes.get("customer_id") is not None and changes["customer_id"] != b.customer_id:
             b.customer_id = (await cust.get_row(s, tid, changes["customer_id"], key_share=True)).id
             changed.append("customer_id")
@@ -782,6 +905,10 @@ async def update_booking(ctx: TenantContext, booking_id: UUID, changes: dict[str
                 setattr(b, key, _opt_text(changes[key]))
                 changed.append(key)
         changed += _apply_deposit(b, changes, creating=False)
+        # La logística depende de la zona, el inicio del montaje y el del retiro (= fin del evento).
+        if (b.status in RECALC_STATUSES and {"zone_id", "setup_start", "event_end"} & set(changed)
+                and await _regenerate_logistics(s, ctx.tenant, b, warnings)):
+            changed.append("lines")
         await _recompute_totals(s, tid, b)
         _check_manual_deposit(b)
         if dates_changed and b.status == "confirmed":
@@ -809,6 +936,8 @@ async def transition(
         if to not in TRANSITIONS[frm]:
             raise DomainError("bookings.invalid_transition", {"from": frm, "to": to}, status_code=409)
         data: dict[str, Any] = {"number": b.number, "from": frm, "to": to}
+        # Antes de tocar la reserva (la consulta haría autoflush de un estado intermedio).
+        validity = (await _settings(s, tid)).quote_validity_days if to == "quoted" else 0
         if to == "confirmed" or (to == "quoted" and frm == "draft"):
             has_lines = await s.scalar(select(func.count()).select_from(BookingLine).where(
                 BookingLine.tenant_id == tid, BookingLine.booking_id == b.id,
@@ -837,6 +966,9 @@ async def transition(
                 deposit_retained = (await _settings(s, tid)).retain_deposit_on_cancel
             b.cancelled_at, b.cancel_reason, b.deposit_retained = now, reason, deposit_retained
             data.update(reason=reason, deposit_retained=deposit_retained)
+        if to == "quoted":  # desde borrador o al volver de confirmada: vence de nuevo
+            b.quote_expires_at = quote_expiry(now, tenant_tz(ctx), validity)
+            data["quote_expires_at"] = b.quote_expires_at.isoformat()
         b.status = to
         await s.flush()
         s.add(ctx.audit("bookings.status_changed", "booking", str(b.id), data))
@@ -997,10 +1129,40 @@ async def calendar(
 
 
 __all__ = [
-    "ACTIVE", "BOOKING_SORTS", "BOOKING_STATUSES", "LINE_KINDS", "PAYMENT_KINDS", "PAYMENT_METHODS", "TRANSITIONS",
-    "BookingFilters", "add_payment", "after_lock", "autocomplete", "availability", "booking_code", "calendar",
-    "check_window", "create_booking", "create_customer", "delete_customer", "delete_payment", "get_booking",
-    "get_customer", "get_settings", "list_bookings", "list_customers", "normalize_phone", "parse_bound",
-    "replace_lines", "tenant_tz", "transition", "upcoming", "update_booking", "update_customer",
+    "ACTIVE",
+    "BOOKING_SORTS",
+    "BOOKING_STATUSES",
+    "LINE_KINDS",
+    "LOGISTICS_KINDS",
+    "PAYMENT_KINDS",
+    "PAYMENT_METHODS",
+    "TRANSITIONS",
+    "BookingFilters",
+    "add_payment",
+    "after_lock",
+    "autocomplete",
+    "availability",
+    "booking_code",
+    "calendar",
+    "check_window",
+    "create_booking",
+    "create_customer",
+    "delete_customer",
+    "delete_payment",
+    "get_booking",
+    "get_customer",
+    "get_settings",
+    "list_bookings",
+    "list_customers",
+    "normalize_phone",
+    "parse_bound",
+    "quote_expiry",
+    "recalculate_logistics",
+    "replace_lines",
+    "tenant_tz",
+    "transition",
+    "upcoming",
+    "update_booking",
+    "update_customer",
     "update_settings",
 ]

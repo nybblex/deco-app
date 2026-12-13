@@ -6,6 +6,8 @@ fechas de montaje, evento y retiro, disponibilidad de stock, seña y pagos.
 - **Entrega R1**: modelo de datos (migración 0007), disponibilidad, servicio, API, cron de
   autocompletado, seed de ejemplo y tests.
 - **Entrega R2**: pantallas en la console (`web/src/features/bookings/`). Ver "Console (R2)".
+- **Entrega R3a**: logística por zona y horario, vencimiento de la cotización y tiempos por
+  negocio (migración 0008). Ver "Logística (R3a)".
 
 Código:
 - `backend/app/modules/bookings/`:
@@ -14,10 +16,11 @@ Código:
     configuración, disponibilidad y calendario). Reexporta lo de clientes.
   - `availability.py`: el cálculo de disponibilidad (barrido de eventos).
   - `customers.py`: clientes y normalización de teléfonos.
+  - `logistics.py`: zonas, franjas de recargo y el cálculo puro de las líneas de logística.
   - `schemas.py` (entrada y salida, tipadas para el OpenAPI) y `api.py` (endpoints).
   - `seed_demo.py`: reservas de ejemplo (CLI `seed-demo-bookings`).
 - `backend/app/workers/bookings.py`: cron `bookings-autocomplete`.
-- `backend/migrations/versions/0007_bookings.py`.
+- `backend/migrations/versions/0007_bookings.py` y `0008_bookings_logistics.py`.
 - Tests: `backend/tests/bookings/`.
 
 ## Decisiones de negocio
@@ -50,12 +53,14 @@ montos en `numeric(12,2)`, `updated_at` por trigger.
 
 | Tabla | Qué guarda | Notas |
 |---|---|---|
-| `settings` | PK `tenant_id`: `deposit_percent` (50), `retain_deposit_on_cancel` (true), `next_number` | La fila se crea sola al primer uso. |
+| `settings` | PK `tenant_id`: `deposit_percent` (50), `retain_deposit_on_cancel` (true), `next_number`; desde 0008 `quote_validity_days` (3), `setup_duration_minutes` (120), `teardown_duration_minutes` (30) | La fila se crea sola al primer uso. |
 | `customers` | `name`, `phone`, `email` (citext), `notes`, `created_by` | Único parcial `(tenant_id, phone)`; índices por nombre (`lower`) y email. |
 | `bookings` | `number`, `customer_id`, `title`, `status`, las 4 fechas, lugar, montos, seña, estado de confirmación y cancelación, `overbooking_forced`, `notes` | Detalle abajo. |
 | `booking_lines` | `booking_id` (cascade), `position`, `kind`, `item_id`/`pack_id`, `description`, `quantity`, `unit_price`, `line_total` | FKs al catálogo con RESTRICT. |
 | `booking_line_components` | `line_id` (cascade), `item_id`, `quantity` | La copia de los componentes de una línea `pack` (cantidad por pack). |
 | `payments` | `booking_id` (RESTRICT), `kind`, `amount`, `paid_on` (date), `method`, `note`, `created_by` | |
+| `booking_zones` (0008) | `name`, `sort_order`, `active`, `transport_out_price`, `transport_back_price`, `setup_price`, `teardown_price` | Nombre único por negocio sin distinguir mayúsculas (`lower(name)`); precios ≥ 0. |
+| `booking_time_surcharges` (0008) | `name`, `start_time`, `end_time` (`time`, hora local), `active`, `transport_out_extra`, `transport_back_extra`, `setup_extra`, `teardown_extra` | CHECK `start_time <> end_time`; extras ≥ 0. |
 
 `bookings`:
 - `number`: correlativo por negocio (`UNIQUE (tenant_id, number)`), sale de `settings.next_number`
@@ -71,12 +76,126 @@ montos en `numeric(12,2)`, `updated_at` por trigger.
   `btree_gist` (otra extensión); a esta escala alcanza el btree.
 
 `booking_lines`:
-- CHECK de coherencia: `item` lleva solo `item_id`, `pack` solo `pack_id`, `custom` ninguno.
+- CHECK de coherencia: `item` lleva solo `item_id`, `pack` solo `pack_id`, `custom`,
+  `logistics` y `logistics_surcharge` ninguno.
+- 0008: `logistics_concept` (presente si y solo si la línea es `logistics*`) y `edited` (una
+  línea de logística cambiada a mano por MANAGE).
 - `unit_price` negativo (descuento) solo en `custom`; `line_total = unit_price × quantity`.
 - Un elemento o pack usado en una reserva no se puede borrar (RESTRICT): se archiva.
 
 Las listas (estados, tipos de línea y de pago, medios) están en la migración y en el servicio; un
 test verifica que coincidan.
+
+## Logística (R3a)
+
+Decisiones de Mariano (13 dic): cuatro conceptos (**transporte de ida**, **transporte de
+vuelta**, **montaje** y **desmontaje**), cada uno con su precio **por zona**; **recargos por
+horario** como montos fijos por franja y por concepto. Cada negocio carga sus zonas (el cliente
+elige una de la lista); todavía sin geolocalización.
+
+### Modelo (migración 0008, expand)
+
+- `booking_zones` y `booking_time_surcharges` (arriba). Sin geometría: sumar geolocalización es
+  una columna o tabla nueva que apunte a la zona, sin tocar el cálculo.
+- `bookings.zone_id` (opcional, FK compuesta RESTRICT) y `bookings.quote_expires_at`.
+- Tipos de línea nuevos `logistics` y `logistics_surcharge`, con `logistics_concept` ∈
+  `transport_out | transport_back | setup | teardown`. Las líneas libres que ya existían siguen
+  siendo `custom`: ese es el tipo "manual" del diseño (no se renombró para no romper la API ni la
+  pantalla). La migración no toca ninguna reserva existente (test
+  `test_bookings_migration_0008.py`).
+
+### Cálculo (`logistics.compute`, función pura)
+
+Recibe la zona, las franjas activas y dos horas locales:
+- **ida y montaje**: la hora de **inicio del montaje** (`setup_start`);
+- **vuelta y desmontaje**: la hora de **inicio del retiro**. El modelo no guarda un inicio del
+  retiro aparte: el retiro va de `event_end` a `pickup_end`, así que es `event_end`.
+
+Por concepto, una línea `logistics` con el precio de la zona (si es > 0) y una
+`logistics_surcharge` por cada franja activa en la que cae su hora con extra > 0. Orden: ida,
+montaje, vuelta, desmontaje (cada base seguida de su recargo). Sin zona, nada (p. ej. retiro en
+el local). Descripciones en el idioma del negocio (`tenants.default_locale`): "Transporte de ida —
+Santa Tecla", "Recargo horario montaje (Nocturno)".
+
+Franjas: `[start, end)` en hora local; si `start > end` cruza la medianoche (19:00–00:00,
+22:00–06:00); `start == end` da 422 (`bookings.surcharge_empty`). Las **activas** de un negocio no
+se superponen (`bookings.surcharge_overlap`, 409, con nombre y horario de la otra): se valida en el
+servicio pasando cada franja a intervalos de minutos en `[0, 1440)`; tocarse en un borde no es
+superponerse. Los cambios de franjas se serializan con un advisory lock por negocio.
+
+Ejemplo (seed): Santa Tecla con montaje a las 20:00 y retiro a la 01:00 → ida 35 + 15, montaje
+40 + 15, vuelta 35 + 30, desmontaje 15 + 30.
+
+### Reglas
+
+- **Recalcular**: en `draft` y `quoted`, cuando cambian la zona, `setup_start` o `event_end`, se
+  borran las líneas `logistics*` y se generan de nuevo con los precios de hoy (si da lo mismo, no
+  se tocan). Las de elemento, pack y `custom` no se tocan. Al crear una reserva con zona se
+  generan.
+- En `confirmed`, `completed` y `cancelled` no se recalcula nada (precios congelados; cambiar la
+  zona de una confirmada la guarda pero no toca las líneas).
+- `POST /bookings/{id}/logistics/recalculate` (SELL): lo mismo a pedido (si cambió la
+  configuración). En otro estado, 409 `bookings.logistics_frozen`.
+- **Zona de la reserva**: solo se puede elegir una activa (`bookings.zone_inactive`, 409); si una
+  zona usada se desactiva, la reserva la conserva (y se puede reenviar la misma). Una zona usada
+  no se borra (`bookings.zone_in_use`, 409): se desactiva.
+- **Líneas de logística en `PUT /lines`**: el servicio las genera; nunca se crean ni se borran a
+  mano. Resolución:
+  - con `id`: se respetan; solo MANAGE cambia `unit_price` (≥ 0) y `description` (si no,
+    403 `bookings.logistics_line_manage_only`) y la línea queda `edited = true`; la cantidad se
+    ignora (siempre 1). Mandarlas sin cambios está permitido a SELL;
+  - sin `id` (`kind: logistics*`): se ignoran;
+  - las existentes que no vienen en el array **se conservan** (al final, en su orden).
+- Un recálculo posterior pisa las editadas: la API lo dice antes (`edited` por línea y
+  `logistics_edited` en la reserva, para que la pantalla avise) y después (aviso
+  `bookings.warning.logistics_overwritten` en `warnings`).
+- **Vencimiento**: al pasar a `quoted` (desde `draft` o volviendo de `confirmed`) se fija
+  `quote_expires_at` = fin del día (23:59:59 hora del negocio) de hoy + `quote_validity_days`
+  (1–60, default 3). En R3a solo se guarda y se muestra; aceptación y renovación, en R3b.
+- **Tiempos por negocio**: `setup_duration_minutes` (120) y `teardown_duration_minutes` (30),
+  0–1440. La ficha propone el montaje esa cantidad de minutos antes del evento y el fin del retiro
+  esa cantidad después (reemplazan los 3 h / 2 h fijos de R2). El backend no los impone.
+
+### API
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET | `/booking-zones?active=` | Cualquier miembro. En el orden del negocio, con `in_use`. |
+| POST / PATCH / DELETE | `/booking-zones[/{id}]` | MANAGE. 409 `zone_name_taken`, `zone_in_use`. |
+| PUT | `/booking-zones/order` | MANAGE. `{ids}`: todas las zonas en el orden nuevo, en una transacción (409 `zone_order_mismatch` si falta o sobra alguna). |
+| GET | `/booking-surcharges` | Cualquier miembro. Horas como `HH:MM`. |
+| POST / PATCH / DELETE | `/booking-surcharges[/{id}]` | MANAGE. 422 `surcharge_empty`, 409 `surcharge_overlap`. Las líneas ya generadas guardan su texto y monto: borrar una franja no las toca. |
+| POST | `/bookings/{id}/logistics/recalculate` | SELL. |
+
+La reserva acepta `zone_id` (alta y PATCH; `null` = sin zona) y devuelve `zone` (`id`, `name`,
+`active`), `logistics_edited`, `quote_expires_at` (también en los listados) y, por línea,
+`logistics_concept` y `edited`. `/bookings/settings` suma los tres campos nuevos.
+
+Auditoría nueva: `bookings.zone_created`, `bookings.zone_updated`, `bookings.zone_deleted`,
+`bookings.zones_reordered`, `bookings.surcharge_created`, `bookings.surcharge_updated`,
+`bookings.surcharge_deleted` y `bookings.logistics_recalculated`; `bookings.updated` incluye
+`"lines"` en `fields` cuando un cambio de zona u horario regeneró la logística.
+
+### Console
+
+- **Configuración › Reservas** (MANAGE): "Vencimiento y tiempos" dentro de la tarjeta de
+  Reservas; "Zonas" (lista con subir/bajar, los cuatro precios, activar/desactivar con un switch,
+  alta y edición en un diálogo, borrar solo si no está en uso) y "Recargos por horario" (franjas
+  "19:00 → 00:00", los cuatro extras; la superposición se valida en el formulario y el 409 de la
+  API también se muestra ahí).
+- **Ficha**: sección "Logística" con el selector de zona (activas, más la actual aunque esté
+  desactivada, y "Sin zona (retiro en el local)") y las líneas generadas con la marca "auto" (y
+  "editada a mano"). MANAGE edita precio y descripción en borrador, cotizada y confirmada. Las
+  líneas se calculan en el backend: con cambios sin guardar que las regeneran se avisa "La
+  logística se calcula al guardar" (no hay vista previa local). Antes de guardar un cambio que
+  regenera, o de "Recalcular logística" (en "Más acciones"), si alguna está editada a mano, un
+  diálogo avisa que se van a pisar.
+- Al guardar, el `PATCH` va antes que `PUT /lines`; si el PATCH regeneró la logística, el PUT
+  manda solo las demás líneas (las de logística que no vienen se conservan).
+- **Vencimiento** en cotizadas, al lado del estado: "Vence el 16/12" (ámbar si vence hoy o mañana
+  en el día del negocio, rojo "Venció el …" si ya pasó).
+- **Copiar resumen** suma "Zona: …" y un bloque "Logística:". **Duplicar** copia la zona (si
+  sigue activa) pero no las líneas de logística: se generan con las fechas nuevas.
 
 ## Zona horaria
 
@@ -204,7 +323,8 @@ Cualquier otra: 409 `bookings.invalid_transition` (`params.from`, `params.to`).
 `bookings.status_changed` (`from`, `to` y, al cancelar, motivo y seña retenida),
 `bookings.overbooking_forced` (detalle por elemento), `bookings.payment_added`,
 `bookings.payment_deleted`, `bookings.customer_created`, `bookings.customer_updated`,
-`bookings.customer_deleted`, `bookings.settings_updated` y `bookings.demo_seeded`.
+`bookings.customer_deleted`, `bookings.settings_updated` y `bookings.demo_seeded` (y los de
+logística, en "Logística (R3a)").
 
 ## API
 
@@ -221,7 +341,7 @@ params}}`); las respuestas de escritura traen `warnings` con el texto en el idio
 | GET | `/bookings?status=&start=&end=&customer_id=&q=&conflict=&sort=&limit=&offset=` | `status` repetible; `start`/`end`: las que se solapan con la ventana; `q`: número (`R-0012`, `R12`), título, nombre o teléfono del cliente (también escrito con espacios o guiones); `conflict`: con o sin conflicto; `sort`: `-number` (default), `number`, `setup_start`, `event_start`, `updated_at` (con o sin `-`). |
 | POST | `/bookings` | Alta en borrador (puede traer líneas y cliente al vuelo). |
 | GET | `/bookings/upcoming?days=14` | Cotizadas y confirmadas entre ahora y `days` días (montaje a retiro), liviano. |
-| GET / PATCH | `/bookings/settings` | Configuración (`deposit_percent`, `retain_deposit_on_cancel`; `next_code` informativo). |
+| GET / PATCH | `/bookings/settings` | Configuración (`deposit_percent`, `retain_deposit_on_cancel`, `quote_validity_days`, `setup_duration_minutes`, `teardown_duration_minutes`; `next_code` informativo). |
 | GET | `/bookings/{id}` | Con líneas (disponibilidad por línea y `catalog_price`, el precio de hoy en el catálogo como referencia), pagos, saldo y `warnings`. |
 | PATCH | `/bookings/{id}` | Datos, fechas, cliente y seña; `force` para mover una confirmada sin stock. |
 | PUT | `/bookings/{id}/lines` | `{lines, force}`: reemplaza las líneas. |
@@ -252,8 +372,9 @@ WhatsApp, con lenguaje del rubro (Reserva, Cotización, Montaje, Retiro, Seña, 
   (`time.ts`, con Intl y `timeZone`). Si el navegador está en otra hora, aparece "Horario de El
   Salvador" al lado de las horas.
 - **Fechas del evento:** fecha + hora de inicio y fin (si el fin es anterior al inicio, termina
-  al día siguiente). Montaje 3 h antes y retiro 2 h después por defecto (constantes en
-  `time.ts`); siguen al evento mientras no se tocan. Línea de tiempo montaje → evento → retiro.
+  al día siguiente). Montaje y retiro por defecto con los tiempos del negocio (R3a; en R2 eran
+  3 h antes y 2 h después, fijos); siguen al evento mientras no se tocan. Línea de tiempo montaje
+  → evento → retiro.
 - **Cliente:** buscador por nombre o teléfono, o "Nuevo cliente" en el momento (nombre y
   teléfono). Si el teléfono ya es de otro: "Usar a {nombre}". La tarjeta muestra el link de
   WhatsApp (`wa.me`) cuando el número está en formato internacional.
@@ -298,7 +419,13 @@ Crea, en la zona del negocio y con fechas relativas al día en que se corre:
 - 12 reservas entre la semana pasada y las próximas 6 semanas: 2 realizadas, 1 cancelada (con la
   seña retenida), 5 confirmadas, 3 cotizadas y 1 borrador, con pagos de seña y saldo;
 - dos confirmadas que se solapan y agotan el arco ARC-001 (2 + 1 de 3) y una cotización en esas
-  mismas fechas que, por eso, hoy da conflicto.
+  mismas fechas que, por eso, hoy da conflicto;
+- (R3a) zonas "San Salvador centro" (ida 25, vuelta 25, montaje 40, desmontaje 15), "Santa
+  Tecla" (35, 35, 40, 15) y "Fuera del área metropolitana" (60, 60, 50, 20) y franjas "Nocturno"
+  19:00–00:00 (+15 en cada concepto) y "Madrugada" 00:00–06:00 (+30), por nombre (si una franja
+  chocara con una activa que ya cargó el negocio, entra desactivada). Seis reservas con zona (y
+  su logística); la "Cena de gala Fundación Luz" con montaje y retiro nocturnos; las cotizadas
+  con vencimiento (una vence mañana y otra ya venció).
 
 En un droplet (desde `/srv/deco`):
 

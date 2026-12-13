@@ -1,14 +1,14 @@
-"""Modelos SQLAlchemy del módulo bookings (schema `bookings`, migración 0007).
+"""Modelos SQLAlchemy del módulo bookings (schema `bookings`, migraciones 0007 y 0008).
 
 La migración es la fuente de verdad (CHECKs, FKs compuestas, policies, triggers); acá solo el
 mapeo, sin `relationship()`: los joins se escriben explícitos.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import Date, DateTime, FetchedValue, MetaData, Numeric, Text, text
+from sqlalchemy import Date, DateTime, FetchedValue, MetaData, Numeric, Text, Time, text
 from sqlalchemy.dialects.postgresql import CITEXT
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -58,6 +58,9 @@ class Settings(Base):
     deposit_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default="50")
     retain_deposit_on_cancel: Mapped[bool] = mapped_column(server_default=text("true"))
     next_number: Mapped[int] = mapped_column(server_default="1")
+    quote_validity_days: Mapped[int] = mapped_column(server_default="3")
+    setup_duration_minutes: Mapped[int] = mapped_column(server_default="120")
+    teardown_duration_minutes: Mapped[int] = mapped_column(server_default="30")
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -104,6 +107,8 @@ class Booking(Base):
     deposit_retained: Mapped[bool | None]
     overbooking_forced: Mapped[bool] = mapped_column(server_default=text("false"))
     notes: Mapped[str | None] = mapped_column(Text)
+    zone_id: Mapped[UUID | None]
+    quote_expires_at: Mapped[datetime | None] = _opt_ts()
     created_by: Mapped[UUID | None]
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -123,6 +128,8 @@ class BookingLine(Base):
     quantity: Mapped[int]
     unit_price: Mapped[Decimal] = _money(default=False)
     line_total: Mapped[Decimal] = _money(default=False)
+    logistics_concept: Mapped[str | None] = mapped_column(Text)
+    edited: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -148,5 +155,38 @@ class Payment(Base):
     method: Mapped[str] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[UUID | None]
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class Zone(Base):
+    __tablename__ = "booking_zones"
+
+    id: Mapped[UUID] = _pk()
+    tenant_id: Mapped[UUID] = _tenant()
+    name: Mapped[str] = mapped_column(Text)
+    sort_order: Mapped[int] = mapped_column(server_default="0")
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+    transport_out_price: Mapped[Decimal] = _money()
+    transport_back_price: Mapped[Decimal] = _money()
+    setup_price: Mapped[Decimal] = _money()
+    teardown_price: Mapped[Decimal] = _money()
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+
+class TimeSurcharge(Base):
+    __tablename__ = "booking_time_surcharges"
+
+    id: Mapped[UUID] = _pk()
+    tenant_id: Mapped[UUID] = _tenant()
+    name: Mapped[str] = mapped_column(Text)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+    transport_out_extra: Mapped[Decimal] = _money()
+    transport_back_extra: Mapped[Decimal] = _money()
+    setup_extra: Mapped[Decimal] = _money()
+    teardown_extra: Mapped[Decimal] = _money()
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()

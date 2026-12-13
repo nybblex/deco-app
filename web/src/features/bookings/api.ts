@@ -3,7 +3,7 @@
  * tipado (`/api/tenants/{slug}/...`, ver docs/modules/bookings.md).
  *
  * Query keys, todas bajo ["tenant", slug, "bookings", ...]:
- *   bookings → list(filtros) | detail(id) | upcoming(días) | settings
+ *   bookings → list(filtros) | detail(id) | upcoming(días) | settings | zones | surcharges
  *            → availability(ids, ventana, excluida) → calendar(ventana, filtros)
  *            → customers → list(q) | detail(id)
  * Al estar todo bajo la misma raíz, `invalidateBookings` refresca de una vez la ficha, los
@@ -34,6 +34,15 @@ export type Usage = Schemas["UsageOut"];
 export type CalendarData = Schemas["CalendarOut"];
 export type CalendarItem = Schemas["CalendarItem"];
 export type BookingSettings = Schemas["SettingsOut"];
+export type SettingsPatch = Schemas["SettingsPatchIn"];
+export type Zone = Schemas["ZoneOut"];
+export type ZoneIn = Schemas["ZoneIn"];
+export type ZonePatch = Schemas["ZonePatchIn"];
+export type Surcharge = Schemas["SurchargeOut"];
+export type SurchargeIn = Schemas["SurchargeIn"];
+export type SurchargePatch = Schemas["SurchargePatchIn"];
+export type LineKind = Line["kind"];
+export type LogisticsConcept = NonNullable<Line["logistics_concept"]>;
 export type BookingSort = "number" | "-number" | "event_start" | "-event_start";
 
 export const STATUSES = [
@@ -55,6 +64,19 @@ export const PAYMENT_METHODS = [
   "card",
   "other",
 ] as const satisfies readonly PaymentMethod[];
+
+/** Orden en que se muestran los conceptos (el mismo de las líneas generadas). */
+export const CONCEPTS = [
+  "transport_out",
+  "setup",
+  "transport_back",
+  "teardown",
+] as const satisfies readonly LogisticsConcept[];
+
+export const isLogistics = (kind: LineKind | string) =>
+  kind === "logistics" || kind === "logistics_surcharge";
+/** La logística se regenera en borrador y cotizada; en las demás queda congelada. */
+export const logisticsRecalculates = (s: BookingStatus) => s === "draft" || s === "quoted";
 
 /** Estados activos: editables, con disponibilidad. */
 export const isActive = (s: BookingStatus) => s === "draft" || s === "quoted" || s === "confirmed";
@@ -93,6 +115,8 @@ export const bookingKeys = {
   detail: (slug: string, id: string) => [...bookingKeys.all(slug), "detail", id] as const,
   upcoming: (slug: string, days: number) => [...bookingKeys.all(slug), "upcoming", days] as const,
   settings: (slug: string) => [...bookingKeys.all(slug), "settings"] as const,
+  zones: (slug: string) => [...bookingKeys.all(slug), "zones"] as const,
+  surcharges: (slug: string) => [...bookingKeys.all(slug), "surcharges"] as const,
   availability: (slug: string, p: AvailabilityParams) =>
     [...bookingKeys.all(slug), "availability", p] as const,
   calendar: (slug: string, p: CalendarParams) => [...bookingKeys.all(slug), "calendar", p] as const,
@@ -152,6 +176,21 @@ export const settingsQuery = (slug: string) =>
   queryOptions({
     queryKey: bookingKeys.settings(slug),
     queryFn: () => unwrap(api.GET("/api/tenants/{slug}/bookings/settings", { params: { path: { slug } } })),
+    staleTime: 60_000,
+  });
+
+/** Todas las zonas, en el orden del negocio (el selector filtra las activas). */
+export const zonesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: bookingKeys.zones(slug),
+    queryFn: () => unwrap(api.GET("/api/tenants/{slug}/booking-zones", { params: { path: { slug } } })),
+    staleTime: 60_000,
+  });
+
+export const surchargesQuery = (slug: string) =>
+  queryOptions({
+    queryKey: bookingKeys.surcharges(slug),
+    queryFn: () => unwrap(api.GET("/api/tenants/{slug}/booking-surcharges", { params: { path: { slug } } })),
     staleTime: 60_000,
   });
 
@@ -282,10 +321,52 @@ export const deleteCustomer = (slug: string, id: string) =>
     }),
   );
 
-export const updateSettings = (
-  slug: string,
-  body: { deposit_percent?: string; retain_deposit_on_cancel?: boolean },
-) => unwrap(api.PATCH("/api/tenants/{slug}/bookings/settings", { params: { path: { slug } }, body }));
+export const updateSettings = (slug: string, body: SettingsPatch) =>
+  unwrap(api.PATCH("/api/tenants/{slug}/bookings/settings", { params: { path: { slug } }, body }));
+
+export const recalculateLogistics = (slug: string, id: string) =>
+  unwrap(
+    api.POST("/api/tenants/{slug}/bookings/{booking_id}/logistics/recalculate", {
+      params: { path: { slug, booking_id: id } },
+    }),
+  );
+
+export const createZone = (slug: string, body: ZoneIn) =>
+  unwrap(api.POST("/api/tenants/{slug}/booking-zones", { params: { path: { slug } }, body }));
+
+export const updateZone = (slug: string, id: string, body: ZonePatch) =>
+  unwrap(
+    api.PATCH("/api/tenants/{slug}/booking-zones/{zone_id}", {
+      params: { path: { slug, zone_id: id } },
+      body,
+    }),
+  );
+
+export const deleteZone = (slug: string, id: string) =>
+  unwrap(
+    api.DELETE("/api/tenants/{slug}/booking-zones/{zone_id}", { params: { path: { slug, zone_id: id } } }),
+  );
+
+export const reorderZones = (slug: string, ids: string[]) =>
+  unwrap(api.PUT("/api/tenants/{slug}/booking-zones/order", { params: { path: { slug } }, body: { ids } }));
+
+export const createSurcharge = (slug: string, body: SurchargeIn) =>
+  unwrap(api.POST("/api/tenants/{slug}/booking-surcharges", { params: { path: { slug } }, body }));
+
+export const updateSurcharge = (slug: string, id: string, body: SurchargePatch) =>
+  unwrap(
+    api.PATCH("/api/tenants/{slug}/booking-surcharges/{surcharge_id}", {
+      params: { path: { slug, surcharge_id: id } },
+      body,
+    }),
+  );
+
+export const deleteSurcharge = (slug: string, id: string) =>
+  unwrap(
+    api.DELETE("/api/tenants/{slug}/booking-surcharges/{surcharge_id}", {
+      params: { path: { slug, surcharge_id: id } },
+    }),
+  );
 
 // ------------------------------------------------------------------------ errores
 
@@ -302,3 +383,5 @@ export interface Shortage {
 
 export const INSUFFICIENT_STOCK = "bookings.insufficient_stock";
 export const PHONE_TAKEN = "bookings.customer_phone_taken";
+export const SURCHARGE_OVERLAP = "bookings.surcharge_overlap";
+export const ZONE_IN_USE = "bookings.zone_in_use";
