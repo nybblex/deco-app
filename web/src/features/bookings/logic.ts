@@ -1,12 +1,13 @@
 /**
  * Lógica pura de las pantallas de reservas (sin React): totales en centavos, nivel de
- * disponibilidad, el resumen para WhatsApp, la agenda por día y los bloques del calendario.
+ * disponibilidad, el resumen para WhatsApp, la agenda por día, los bloques del calendario, la
+ * agrupación de la logística y el vencimiento de las cotizaciones.
  */
 import { formatDateTime } from "@/lib/format";
 import { formatMoney, fromCents, toCents } from "@/lib/money";
 
-import type { BookingStatus, CalendarItem, Usage } from "./api";
-import { addDays, DAY_MS, msToZoned, zonedToMs } from "./time";
+import { isLogistics, type BookingStatus, type CalendarItem, type Usage } from "./api";
+import { addDays, DAY_MS, msToZoned, todayIn, zonedToMs } from "./time";
 
 // ------------------------------------------------------------------------- totales
 
@@ -102,7 +103,8 @@ export interface SummaryInput {
   eventStart: string;
   eventEnd: string;
   venue?: string | null;
-  lines: { quantity: number; description: string; line_total: string }[];
+  zone?: string | null;
+  lines: { kind: string; quantity: number; description: string; line_total: string }[];
   totals: { total: string; deposit: string; paid: string; balance: string };
   currency: string;
   locale: string;
@@ -111,7 +113,7 @@ export interface SummaryInput {
   t: (key: string, params?: Record<string, string>) => string;
 }
 
-/** Texto plano para pegar en WhatsApp: fecha, elementos, total, seña y saldo. */
+/** Texto plano para pegar en WhatsApp: fecha, zona, elementos, logística, total, seña y saldo. */
 export function buildSummary(s: SummaryInput): string {
   const money = (v: string) => formatMoney(v, s.currency, s.locale);
   const day = formatDateTime(s.eventStart, s.locale, s.timeZone, {
@@ -122,13 +124,22 @@ export function buildSummary(s: SummaryInput): string {
   });
   const hour = (iso: string) =>
     formatDateTime(iso, s.locale, s.timeZone, { hour: "numeric", minute: "2-digit" });
+  const { manual, logistics } = groupLines(s.lines);
   const out = [
     `*${s.code} · ${s.title}*`,
     ...(s.customer ? [s.t("bookings.summary.customer", { name: s.customer })] : []),
     s.t("bookings.summary.when", { day, start: hour(s.eventStart), end: hour(s.eventEnd) }),
     ...(s.venue ? [s.t("bookings.summary.venue", { venue: s.venue })] : []),
+    ...(s.zone ? [s.t("bookings.summary.zone", { zone: s.zone })] : []),
     "",
-    ...s.lines.map((l) => `• ${l.quantity} × ${l.description} — ${money(l.line_total)}`),
+    ...manual.map((l) => `• ${l.quantity} × ${l.description} — ${money(l.line_total)}`),
+    ...(logistics.length
+      ? [
+          "",
+          s.t("bookings.summary.logistics"),
+          ...logistics.map((l) => `• ${l.description} — ${money(l.line_total)}`),
+        ]
+      : []),
     "",
     s.t("bookings.summary.total", { amount: money(s.totals.total) }),
     s.t("bookings.summary.deposit", { amount: money(s.totals.deposit) }),
@@ -253,4 +264,30 @@ export function dailyUsage(usages: Usage[], weekStart: string, tz: string): numb
     }
     return best;
   });
+}
+
+// ------------------------------------------------------------------ logística
+
+/** Separa las líneas de logística (van agrupadas bajo "Logística") del resto, sin cambiar su orden. */
+export function groupLines<T extends { kind: string }>(lines: T[]): { manual: T[]; logistics: T[] } {
+  return {
+    manual: lines.filter((l) => !isLogistics(l.kind)),
+    logistics: lines.filter((l) => isLogistics(l.kind)),
+  };
+}
+
+// ------------------------------------------------------- vencimiento de la cotización
+
+export type ExpiryLevel = "ok" | "soon" | "expired";
+
+/**
+ * Vencimiento de una cotizada, en el día del negocio: "soon" (ámbar) si vence hoy o mañana,
+ * "expired" (rojo) si ya pasó.
+ */
+export function quoteExpiry(iso: string, tz: string, now: number = Date.now()): ExpiryLevel {
+  const at = Date.parse(iso);
+  if (now > at) return "expired";
+  const today = todayIn(tz, now);
+  const day = msToZoned(at, tz).date;
+  return day === today || day === addDays(today, 1) ? "soon" : "ok";
 }

@@ -36,15 +36,19 @@ import {
   INSUFFICIENT_STOCK,
   invalidateBookings,
   isActive,
+  isLogistics,
+  logisticsRecalculates,
+  recalculateLogistics,
   replaceLines,
   settingsQuery,
   transition,
   updateBooking,
   type BookingDetail,
+  type BookingSettings,
   type BookingStatus,
   type Shortage,
 } from "./api";
-import { StatusBadge } from "./Bits";
+import { ExpiryBadge, StatusBadge } from "./Bits";
 import { CustomerSection } from "./CustomerSection";
 import { CancelDialog, StockDialog } from "./Dialogs";
 import {
@@ -54,6 +58,9 @@ import {
   emptyDraft,
   linesChanged,
   lineToApi,
+  logisticsLines,
+  logisticsWillRecalc,
+  manualLines,
   neededByItem,
   patchBody,
   patchChanged,
@@ -62,10 +69,11 @@ import {
   type BookingDraft,
 } from "./draft";
 import { LinesSection, type AvailabilityView } from "./LinesSection";
+import { LogisticsSection } from "./LogisticsSection";
 import { buildSummary, computeTotals } from "./logic";
 import { PaymentsSection } from "./PaymentsSection";
 import type { NewBookingSearch } from "./search";
-import { msToIso, resolveWindow } from "./time";
+import { DEFAULT_DURATIONS, msToIso, resolveWindow, type Durations } from "./time";
 import { useBookings } from "./useBookings";
 import { WhenSection } from "./WhenSection";
 
@@ -75,7 +83,7 @@ import { WhenSection } from "./WhenSection";
  */
 const pendingStock = new Map<string, Shortage[]>();
 
-type Action = "save" | "quote" | "confirm" | "requote" | "complete" | "cancel";
+type Action = "save" | "quote" | "confirm" | "requote" | "complete" | "cancel" | "recalc";
 interface Run {
   action: Action;
   force?: boolean;
@@ -87,11 +95,20 @@ export function BookingPage() {
   const { bookingId } = useParams({ strict: false }) as { bookingId?: string };
   const { slug } = useBookings();
   const booking = useQuery({ ...bookingQuery(slug, bookingId ?? ""), enabled: !!bookingId });
+  const settings = useQuery(settingsQuery(slug));
+  // Estable mientras no cambie la configuración (el borrador del servidor depende de esto).
+  const durations = useMemo(() => durationsOf(settings.data), [settings.data]);
   if (!bookingId) return <NewBooking />;
-  if (booking.isPending) return <FormSkeleton />;
+  if (booking.isPending || settings.isPending) return <FormSkeleton />;
   if (booking.isError) return <QueryError error={booking.error} onRetry={() => void booking.refetch()} />;
-  return <BookingForm key={bookingId} booking={booking.data} initial={null} />;
+  return <BookingForm key={bookingId} booking={booking.data} initial={null} durations={durations} />;
 }
+
+/** Tiempos del negocio para proponer montaje y retiro (si no cargó la configuración, los defaults). */
+const durationsOf = (st: BookingSettings | undefined): Durations =>
+  st
+    ? { setupMinutes: st.setup_duration_minutes, teardownMinutes: st.teardown_duration_minutes }
+    : DEFAULT_DURATIONS;
 
 /** Nueva: vacía, para un cliente (`?customer=`) o duplicando otra (`?from=`). */
 function NewBooking() {
@@ -100,6 +117,7 @@ function NewBooking() {
   const settings = useQuery(settingsQuery(slug));
   const source = useQuery({ ...bookingQuery(slug, search.from ?? ""), enabled: !!search.from });
   const customer = useQuery({ ...customerQuery(slug, search.customer ?? ""), enabled: !!search.customer });
+  const durations = useMemo(() => durationsOf(settings.data), [settings.data]);
   const waiting =
     settings.isPending || (!!search.from && source.isPending) || (!!search.customer && customer.isPending);
   if (waiting) return <FormSkeleton />;
@@ -118,6 +136,7 @@ function NewBooking() {
       booking={null}
       initial={initial}
       skipped={skipped}
+      durations={durations}
     />
   );
 }
@@ -128,10 +147,12 @@ function BookingForm({
   booking,
   initial,
   skipped = [],
+  durations,
 }: {
   booking: BookingDetail | null;
   initial: BookingDraft | null;
   skipped?: string[];
+  durations: Durations;
 }) {
   const { t } = useTranslation();
   const { slug, tz, currency, locale, canSell, canManage } = useBookings();
@@ -140,8 +161,8 @@ function BookingForm({
   const navigate = useNavigate();
 
   const serverDraft = useMemo(
-    () => (booking ? draftFromBooking(booking, tz) : (initial ?? emptyDraft())),
-    [booking, initial, tz],
+    () => (booking ? draftFromBooking(booking, tz, durations) : (initial ?? emptyDraft())),
+    [booking, initial, tz, durations],
   );
   const [base, setBase] = useState(serverDraft);
   const [form, setForm] = useState(serverDraft);
@@ -163,11 +184,16 @@ function BookingForm({
   });
   const [cancelling, setCancelling] = useState(false);
   const [requoting, setRequoting] = useState(false);
+  /** Acción en espera de confirmar que se pisan líneas de logística editadas a mano. */
+  const [overwrite, setOverwrite] = useState<Run | null>(null);
   const leaving = useRef(false);
 
   // --------------------------------------------------------------- ventana y disponibilidad
   const resolved = resolveWindow(form.when, tz);
   const win = "window" in resolved ? resolved.window : null;
+  const baseResolved = resolveWindow(base.when, tz);
+  const baseWin = "window" in baseResolved ? baseResolved.window : null;
+  const willRecalc = !!booking && logisticsWillRecalc(status, base, form, baseWin, win);
   const winStart = win ? msToIso(win.setup_start, tz) : null;
   const winEnd = win ? msToIso(win.pickup_end, tz) : null;
   const windowIso = useMemo(
@@ -223,7 +249,11 @@ function BookingForm({
     when: "error" in resolved ? t(`bookings.form.when_error.${resolved.error}`) : undefined,
     lines: form.lines.some((l) => qty(l.quantity) === null)
       ? t("validation.whole_number")
-      : form.lines.some((l) => l.kind === "custom" && (!l.priceValid || !l.price || !l.description.trim()))
+      : form.lines.some(
+            (l) =>
+              (l.kind === "custom" || isLogistics(l.kind)) &&
+              (!l.priceValid || !l.price || !l.description.trim()),
+          )
         ? t("bookings.lines.custom_incomplete")
         : undefined,
     deposit: !form.depositValid ? t("validation.money") : undefined,
@@ -243,8 +273,12 @@ function BookingForm({
     let current = booking;
     const patch = patchBody(base, form, win, tz);
     if (patchChanged(patch)) current = await updateBooking(slug, booking.id, { ...patch, force });
-    if (linesChanged(base, form))
-      current = await replaceLines(slug, booking.id, form.lines.map(lineToApi), force);
+    // Si el PATCH regeneró la logística, sus líneas viejas ya no existen: se mandan solo las demás
+    // (las de logística que no vienen se conservan).
+    if (linesChanged(base, form)) {
+      const lines = willRecalc ? manualLines(form.lines) : form.lines;
+      current = await replaceLines(slug, booking.id, lines.map(lineToApi), force);
+    }
     return current;
   }
 
@@ -263,6 +297,7 @@ function BookingForm({
       }
       if (action === "requote") await go("quoted");
       if (action === "complete") await go("completed");
+      if (action === "recalc") current = await recalculateLogistics(slug, current.id);
       if (action === "cancel" && cancel) {
         await go("cancelled", { cancel_reason: cancel.reason, deposit_retained: cancel.retain });
       }
@@ -273,6 +308,7 @@ function BookingForm({
       setStock(null);
       setCancelling(false);
       setRequoting(false);
+      setOverwrite(null);
       toast(t(`bookings.done.${vars.action}`));
       void invalidateBookings(qc, slug);
       if (!booking) {
@@ -323,6 +359,11 @@ function BookingForm({
       setRequoting(true);
       return;
     }
+    // Se van a pisar líneas de logística que MANAGE editó a mano: avisar antes.
+    if (booking?.logistics_edited && (action === "recalc" || (editable && dirty && willRecalc))) {
+      setOverwrite({ action });
+      return;
+    }
     run.mutate({ action });
   };
   const onSubmit = (e?: FormEvent) => {
@@ -340,6 +381,7 @@ function BookingForm({
     complete: canSell && status === "confirmed" && ended,
     cancel: canSell && !!booking && isActive(status) && (status !== "confirmed" || canManage),
     duplicate: canSell && !!booking,
+    recalc: canSell && !!booking && logisticsRecalculates(status) && (!!form.zoneId || !!booking.zone),
   };
   const primary: Action | null = can.save
     ? "save"
@@ -350,7 +392,7 @@ function BookingForm({
         : can.complete
           ? "complete"
           : null;
-  const secondary = (["quote", "confirm", "requote", "complete", "cancel"] as const).filter(
+  const secondary = (["quote", "confirm", "requote", "complete", "recalc", "cancel"] as const).filter(
     (a) => a !== primary && can[a],
   );
 
@@ -363,6 +405,7 @@ function BookingForm({
       eventStart: booking.event_start,
       eventEnd: booking.event_end,
       venue: booking.venue_address,
+      zone: booking.zone?.name,
       lines: booking.lines,
       totals: {
         total: booking.total,
@@ -404,6 +447,9 @@ function BookingForm({
         <div className="flex flex-wrap items-start gap-2">
           <h1 className="min-w-0 flex-1 text-3xl font-semibold break-words">{title}</h1>
           {booking ? <StatusBadge status={booking.status} /> : null}
+          {booking?.status === "quoted" && booking.quote_expires_at ? (
+            <ExpiryBadge expiresAt={booking.quote_expires_at} />
+          ) : null}
         </div>
         {booking ? (
           <div className="flex flex-wrap gap-2">
@@ -456,6 +502,7 @@ function BookingForm({
         onWhen={(w) => setForm((f) => ({ ...f, when: w }))}
         readOnly={readOnly}
         submitted={submitted}
+        durations={durations}
       />
       <Section title={t("bookings.form.venue")}>
         <Field
@@ -474,13 +521,26 @@ function BookingForm({
         />
       </Section>
       <LinesSection
-        lines={form.lines}
-        onChange={(lines) => setForm((f) => ({ ...f, lines }))}
+        lines={manualLines(form.lines)}
+        onChange={(lines) => setForm((f) => ({ ...f, lines: [...lines, ...logisticsLines(f.lines)] }))}
         readOnly={readOnly}
         view={view}
         windowIso={windowIso}
         bookingId={booking?.id}
         error={submitted ? errors.lines : undefined}
+      />
+      <LogisticsSection
+        status={status}
+        zoneId={form.zoneId}
+        currentZone={booking?.zone ?? null}
+        onZone={(zoneId) => setForm((f) => ({ ...f, zoneId }))}
+        lines={logisticsLines(form.lines)}
+        onLine={(key, patch) =>
+          setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }))
+        }
+        canPickZone={editable}
+        canEditLines={editable && canManage}
+        willRecalc={willRecalc || (!booking && !!form.zoneId)}
       />
       <TotalsSection form={form} setForm={setForm} totals={totals} readOnly={readOnly} />
       {booking ? <PaymentsSection booking={booking} /> : null}
@@ -545,6 +605,16 @@ function BookingForm({
         pending={run.isPending}
         error={run.error instanceof ApiError && run.error.code === INSUFFICIENT_STOCK ? null : run.error}
         onForce={() => stock && run.mutate({ ...stock.retry, force: true })}
+      />
+      <ConfirmDialog
+        open={!!overwrite}
+        onOpenChange={(o) => !o && setOverwrite(null)}
+        title={t("bookings.logistics.overwrite_title")}
+        description={t("bookings.logistics.overwrite_description")}
+        confirmLabel={t(overwrite?.action === "recalc" ? "bookings.actions.recalc" : "common.save")}
+        pending={run.isPending}
+        error={run.error}
+        onConfirm={() => overwrite && run.mutate(overwrite)}
       />
       <ConfirmDialog
         open={requoting}

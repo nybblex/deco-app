@@ -5,7 +5,7 @@
  */
 import { http, HttpResponse } from "msw";
 
-import type { BookingDetail, BookingStatus, Shortage } from "@/features/bookings/api";
+import type { BookingDetail, BookingStatus, Shortage, Surcharge, Zone } from "@/features/bookings/api";
 
 import { db, server } from "./server";
 
@@ -13,7 +13,73 @@ export const bk = {
   bookings: new Map<string, BookingDetail>(),
   /** Si está, la transición a `confirmed` sin `force` responde 409 con esto. */
   shortages: null as Shortage[] | null,
+  zones: [] as Zone[],
+  surcharges: [] as Surcharge[],
+  /** Lo que devuelve el recálculo de logística (si no, la reserva tal cual). */
+  recalculated: null as BookingDetail | null,
 };
+
+let seq = 0;
+const newId = () => `ffffffff-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+
+export function makeZone(extra: Partial<Zone> = {}): Zone {
+  const z: Zone = {
+    id: newId(),
+    name: "Santa Tecla",
+    active: true,
+    sort_order: bk.zones.length,
+    transport_out_price: "35.00",
+    transport_back_price: "35.00",
+    setup_price: "40.00",
+    teardown_price: "15.00",
+    in_use: false,
+    ...extra,
+  };
+  bk.zones.push(z);
+  return z;
+}
+
+export function makeSurcharge(extra: Partial<Surcharge> = {}): Surcharge {
+  const s: Surcharge = {
+    id: newId(),
+    name: "Nocturno",
+    start_time: "19:00",
+    end_time: "00:00",
+    active: true,
+    transport_out_extra: "15.00",
+    transport_back_extra: "15.00",
+    setup_extra: "15.00",
+    teardown_extra: "15.00",
+    ...extra,
+  };
+  bk.surcharges.push(s);
+  return s;
+}
+
+/** Línea de logística generada (para armar reservas de prueba). */
+export function logisticsLine(
+  concept: "transport_out" | "transport_back" | "setup" | "teardown",
+  price: string,
+  extra: Partial<BookingDetail["lines"][number]> = {},
+): BookingDetail["lines"][number] {
+  return {
+    id: newId(),
+    position: 10,
+    kind: "logistics",
+    item: null,
+    pack: null,
+    description: `${concept} — Santa Tecla`,
+    quantity: 1,
+    unit_price: price,
+    line_total: price,
+    catalog_price: null,
+    components: [],
+    availability: [],
+    logistics_concept: concept,
+    edited: false,
+    ...extra,
+  };
+}
 
 const iso = "2026-12-01T10:00:00Z";
 
@@ -71,8 +137,13 @@ export function makeBooking(extra: Partial<BookingDetail> = {}): BookingDetail {
         catalog_price: "35.00",
         components: [],
         availability: [],
+        logistics_concept: null,
+        edited: false,
       },
     ],
+    zone: null,
+    logistics_edited: false,
+    quote_expires_at: null,
     payments: [],
     warnings: [],
     ...extra,
@@ -84,6 +155,9 @@ export function makeBooking(extra: Partial<BookingDetail> = {}): BookingDetail {
 export function resetBookings() {
   bk.bookings.clear();
   bk.shortages = null;
+  bk.zones = [];
+  bk.surcharges = [];
+  bk.recalculated = null;
 }
 
 const error = (status: number, code: string, message: string, params: Record<string, unknown> = {}) =>
@@ -92,7 +166,7 @@ const error = (status: number, code: string, message: string, params: Record<str
 export function installBookingsApi() {
   server.events.on("request:start", async ({ request }) => {
     const path = new URL(request.url).pathname;
-    if (!/\/(bookings|customers|availability)/.test(path)) return;
+    if (!/\/(bookings|customers|availability|booking-zones|booking-surcharges)/.test(path)) return;
     let body: unknown;
     if (request.method !== "GET" && request.headers.get("content-type")?.includes("json")) {
       body = await request.clone().json();
@@ -107,8 +181,38 @@ export function installBookingsApi() {
         retain_deposit_on_cancel: true,
         next_number: 13,
         next_code: "R-0013",
+        quote_validity_days: 3,
+        setup_duration_minutes: 120,
+        teardown_duration_minutes: 30,
       }),
     ),
+    http.get("*/api/tenants/:slug/booking-zones", () => HttpResponse.json(bk.zones)),
+    http.post("*/api/tenants/:slug/booking-zones", async ({ request }) => {
+      const body = (await request.json()) as Partial<Zone>;
+      if (bk.zones.some((z) => z.name.toLowerCase() === body.name?.toLowerCase())) {
+        return error(409, "bookings.zone_name_taken", `Ya hay una zona llamada «${body.name}».`);
+      }
+      return HttpResponse.json(makeZone(body), { status: 201 });
+    }),
+    http.get("*/api/tenants/:slug/booking-surcharges", () => HttpResponse.json(bk.surcharges)),
+    http.post("*/api/tenants/:slug/booking-surcharges", async ({ request }) => {
+      const body = (await request.json()) as Partial<Surcharge>;
+      // El backend decide la superposición: el fake simula que otra persona cargó una franja.
+      if (body.name === "Choca") {
+        return error(
+          409,
+          "bookings.surcharge_overlap",
+          "La franja se superpone con «Madrugada» (00:00 → 06:00).",
+        );
+      }
+      return HttpResponse.json(makeSurcharge(body), { status: 201 });
+    }),
+    http.post("*/api/tenants/:slug/bookings/:id/logistics/recalculate", ({ params }) => {
+      const b = bk.recalculated ?? bk.bookings.get(String(params.id));
+      if (!b) return error(404, "bookings.booking_not_found", "No encontramos la reserva.");
+      bk.bookings.set(b.id, b);
+      return HttpResponse.json(b);
+    }),
     http.get("*/api/tenants/:slug/bookings/:id", ({ params }) => {
       const b = bk.bookings.get(String(params.id));
       return b
