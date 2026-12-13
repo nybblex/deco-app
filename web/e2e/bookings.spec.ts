@@ -87,12 +87,12 @@ test("cotización desde cero (cliente nuevo, elemento, pack, flete y descuento) 
   await page.getByLabel(es["bookings.form.event_start"]!).fill("16:00");
   await page.getByLabel(es["bookings.form.event_end"]!).fill("23:00");
   await expect(page.getByText(t("bookings.time.zone_note", { place: "El Salvador" })).first()).toBeVisible();
-  // Montaje 3 h antes y retiro 2 h después, por defecto
+  // Montaje y retiro con los tiempos del negocio (por defecto, 2 h antes y 30 min después)
   const setup = es["bookings.form.setup"]!;
-  await expect(page.getByLabel(t("bookings.form.time_of", { what: setup }))).toHaveValue("13:00");
-  await expect(
-    page.getByLabel(t("bookings.form.date_of", { what: es["bookings.form.pickup"]! })),
-  ).toHaveValue(day.replace(/\d{2}$/, (d) => String(Number(d) + 1).padStart(2, "0")));
+  const pickup = es["bookings.form.pickup"]!;
+  await expect(page.getByLabel(t("bookings.form.time_of", { what: setup }))).toHaveValue("14:00");
+  await expect(page.getByLabel(t("bookings.form.date_of", { what: pickup }))).toHaveValue(day);
+  await expect(page.getByLabel(t("bookings.form.time_of", { what: pickup }))).toHaveValue("23:30");
   await expect(page.getByTestId("timeline")).toBeVisible();
 
   // Un elemento y un pack con el buscador (con disponibilidad para la ventana)
