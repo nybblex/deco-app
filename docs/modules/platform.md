@@ -730,6 +730,9 @@ python -m app.cli reset-link --email ana@example.com
 
 python -m app.cli seed-demo-catalog --tenant demo [--force]
 #   catálogo de ejemplo, idempotente (ver docs/modules/catalog.md)
+
+python -m app.cli seed-demo-bookings --tenant demo [--force]
+#   clientes y reservas de ejemplo, idempotente; necesita el catálogo (ver docs/modules/bookings.md)
 ```
 
 En un droplet (desde `/srv/deco`, con la imagen del release actual):

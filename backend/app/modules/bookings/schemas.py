@@ -1,0 +1,372 @@
+"""Modelos de entrada y salida de la API de reservas y clientes.
+
+Montos: strings decimales ("25.00"); un JSON number en un monto da 422. Instantes: ISO 8601 CON
+offset (sin offset, 422); salen en la zona horaria del negocio.
+"""
+
+from datetime import date, datetime
+from typing import Annotated, Any, ClassVar, Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+
+from app.modules.catalog.schemas import ItemStatus, LongText, Money, Name, WarningOut
+
+SignedMoney = Annotated[
+    str, Field(pattern=r"^-?\d{1,10}(\.\d{1,2})?$", examples=["-15.00"], description="Monto decimal como string"),
+]
+Percent = Annotated[str, Field(pattern=r"^\d{1,3}(\.\d{1,2})?$", examples=["50"], description="0 a 100")]
+Phone = Annotated[str, Field(max_length=40)]
+Email = Annotated[str, Field(max_length=254)]
+Text500 = Annotated[str, Field(max_length=500)]
+Quantity = Annotated[int, Field(ge=1, le=100_000)]
+
+BookingStatus = Literal["draft", "quoted", "confirmed", "completed", "cancelled"]
+LineKind = Literal["item", "pack", "custom"]
+PaymentKind = Literal["deposit", "balance", "other", "refund"]
+PaymentMethod = Literal["transfer", "cash", "card", "other"]
+BookingSort = Literal[
+    "number", "-number", "setup_start", "-setup_start", "event_start", "-event_start", "updated_at", "-updated_at",
+]
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _Patch(_In):
+    """PATCH: solo cuenta lo enviado. Los campos de NOT_NULL no aceptan null explícito."""
+
+    NOT_NULL: ClassVar[tuple[str, ...]] = ()
+
+    @model_validator(mode="after")
+    def _no_nulls(self):
+        bad = [f for f in self.NOT_NULL if f in self.model_fields_set and getattr(self, f) is None]
+        if bad:
+            raise ValueError(f"null not allowed: {', '.join(bad)}")
+        return self
+
+    def changes(self) -> dict[str, Any]:
+        return {f: getattr(self, f) for f in self.model_fields_set}
+
+
+# ---------------------------------------------------------------------- clientes
+
+
+class CustomerIn(_In):
+    name: Name
+    phone: Phone | None = None
+    email: Email | None = None
+    notes: LongText | None = None
+
+
+class CustomerPatchIn(_Patch):
+    NOT_NULL = ("name",)
+    name: Name | None = None
+    phone: Phone | None = None
+    email: Email | None = None
+    notes: LongText | None = None
+
+
+class CustomerRef(BaseModel):
+    id: UUID
+    name: str
+    phone: str | None
+
+
+class CustomerOut(BaseModel):
+    id: UUID
+    name: str
+    phone: str | None  # E.164 cuando se puede (`+50377778888`)
+    email: str | None
+    notes: str | None
+    booking_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class CustomersPage(BaseModel):
+    items: list[CustomerOut]
+    total: int
+    limit: int
+    offset: int
+
+
+# ---------------------------------------------------------------------- líneas
+
+
+class LineIn(_In):
+    """Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian
+    cantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`."""
+
+    id: UUID | None = None
+    kind: LineKind | None = None
+    item_id: UUID | None = None
+    pack_id: UUID | None = None
+    description: Text500 | None = None  # item/pack: default el nombre; custom: obligatoria
+    quantity: Quantity = 1
+    unit_price: SignedMoney | None = None  # solo custom (negativo = descuento)
+
+    @model_validator(mode="after")
+    def _shape(self):
+        if self.id is not None:
+            if self.kind is not None or self.item_id is not None or self.pack_id is not None:
+                raise ValueError("an existing line keeps its kind, item and pack")
+            return self
+        if self.kind is None:
+            raise ValueError("kind is required for a new line")
+        expected = {"item": (True, False), "pack": (False, True), "custom": (False, False)}[self.kind]
+        if (self.item_id is not None, self.pack_id is not None) != expected:
+            raise ValueError(f"a {self.kind} line needs exactly its own reference")
+        if (self.kind == "custom") != (self.unit_price is not None):
+            raise ValueError("custom lines need unit_price; item and pack lines take the catalog price")
+        return self
+
+
+Lines = Annotated[list[LineIn], Field(max_length=300)]
+
+
+class LinesIn(_In):
+    lines: Lines
+    force: bool = False  # en una confirmada sin stock: confirmar igual (MANAGE)
+
+
+class ItemRefOut(BaseModel):
+    id: UUID
+    code: str | None
+    name: str
+    status: ItemStatus
+
+
+class LineComponentOut(BaseModel):
+    item: ItemRefOut
+    quantity: int  # por cada pack
+    total_quantity: int  # × la cantidad de la línea
+
+
+class LineAvailability(BaseModel):
+    """De un elemento de la línea, para toda la reserva."""
+
+    item_id: UUID
+    needed: int  # lo que pide la reserva entera (todas sus líneas)
+    stock: int
+    reserved: int  # pico de las OTRAS reservas confirmadas en la ventana de esta
+    available: int  # stock − reserved
+    conflict: bool  # needed > available
+
+
+class LineOut(BaseModel):
+    id: UUID
+    position: int
+    kind: LineKind
+    item: ItemRefOut | None
+    pack: ItemRefOut | None
+    description: str
+    quantity: int
+    unit_price: str
+    line_total: str
+    components: list[LineComponentOut]  # solo pack: la copia de cuando se agregó
+    availability: list[LineAvailability]  # solo en borrador, cotizada y confirmada
+
+
+# ---------------------------------------------------------------------- reservas
+
+
+class BookingIn(_In):
+    customer_id: UUID | None = None
+    customer: CustomerIn | None = None  # alta al vuelo (en vez de customer_id)
+    title: Name
+    setup_start: AwareDatetime
+    event_start: AwareDatetime
+    event_end: AwareDatetime
+    pickup_end: AwareDatetime
+    venue_address: Text500 | None = None
+    venue_notes: LongText | None = None
+    notes: LongText | None = None
+    deposit_percent: Percent | None = None  # default: el del negocio
+    deposit_amount: Money | None = None  # fija la seña a mano
+    lines: Lines | None = None
+
+    @model_validator(mode="after")
+    def _one_customer(self):
+        if (self.customer_id is None) == (self.customer is None):
+            raise ValueError("send customer_id or customer")
+        return self
+
+    def data(self) -> dict[str, Any]:
+        out = self.model_dump(exclude={"customer", "lines"})
+        out["customer"] = self.customer.model_dump() if self.customer else None
+        out["lines"] = [line.model_dump() for line in self.lines] if self.lines else None
+        return out
+
+
+class BookingPatchIn(_Patch):
+    NOT_NULL = ("customer_id", "title", "setup_start", "event_start", "event_end", "pickup_end", "deposit_percent")
+    customer_id: UUID | None = None
+    title: Name | None = None
+    setup_start: AwareDatetime | None = None
+    event_start: AwareDatetime | None = None
+    event_end: AwareDatetime | None = None
+    pickup_end: AwareDatetime | None = None
+    venue_address: Text500 | None = None
+    venue_notes: LongText | None = None
+    notes: LongText | None = None
+    deposit_percent: Percent | None = None
+    deposit_amount: Money | None = None  # null = volver a calcularla con el porcentaje
+    force: bool = False  # en una confirmada sin stock al mover fechas: guardar igual (MANAGE)
+
+
+class TransitionIn(_In):
+    to: BookingStatus
+    force: bool = False  # confirmar sin stock (MANAGE)
+    cancel_reason: Text500 | None = None  # obligatorio al cancelar
+    deposit_retained: bool | None = None  # al cancelar; default: la configuración del negocio
+
+
+class PaymentIn(_In):
+    kind: PaymentKind
+    amount: Money  # > 0; una devolución resta por su tipo
+    paid_on: date | None = None  # default: hoy en la zona del negocio
+    method: PaymentMethod
+    note: Text500 | None = None
+
+
+class PaymentOut(BaseModel):
+    id: UUID
+    kind: PaymentKind
+    amount: str
+    paid_on: date
+    method: PaymentMethod
+    note: str | None
+    created_at: datetime
+
+
+class BookingOut(BaseModel):
+    id: UUID
+    number: int
+    code: str  # R-0001
+    title: str
+    status: BookingStatus
+    customer: CustomerRef
+    setup_start: datetime
+    event_start: datetime
+    event_end: datetime
+    pickup_end: datetime
+    venue_address: str | None
+    currency: str
+    total: str
+    deposit_amount: str
+    paid_total: str  # Σ pagos − devoluciones
+    balance: str  # total − paid_total
+    has_conflict: bool  # algún elemento no alcanza (solo borrador, cotizada y confirmada)
+    overbooking_forced: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class BookingsPage(BaseModel):
+    items: list[BookingOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class BookingDetail(BookingOut):
+    venue_notes: str | None
+    notes: str | None
+    subtotal: str  # Σ líneas positivas
+    discount_total: str  # Σ |líneas negativas|
+    deposit_percent: str
+    deposit_manual: bool
+    deposit_paid: str  # Σ pagos de tipo seña
+    refunded_total: str
+    confirmed_at: datetime | None
+    completed_at: datetime | None
+    cancelled_at: datetime | None
+    cancel_reason: str | None
+    deposit_retained: bool | None
+    lines: list[LineOut]
+    payments: list[PaymentOut]
+    warnings: list[WarningOut]
+
+
+class CustomerDetail(CustomerOut):
+    bookings: list[BookingOut]
+
+
+# ------------------------------------------------------ disponibilidad y calendario
+
+
+class CustomerMini(BaseModel):
+    id: UUID
+    name: str
+
+
+class UsageOut(BaseModel):
+    booking_id: UUID
+    number: int
+    code: str
+    title: str
+    status: BookingStatus
+    customer: CustomerMini
+    setup_start: datetime
+    event_start: datetime
+    event_end: datetime
+    pickup_end: datetime
+    quantity: int
+
+
+class ItemAvailabilityOut(BaseModel):
+    item: ItemRefOut
+    stock: int
+    peak_reserved: int  # pico de uso simultáneo de las confirmadas en la ventana
+    available: int  # stock − peak_reserved (negativo si se forzó)
+    bookings: list[UsageOut]
+
+
+class PackComponentRef(BaseModel):
+    item_id: UUID
+    quantity: int
+
+
+class PackAvailabilityOut(BaseModel):
+    pack: ItemRefOut
+    items: list[PackComponentRef]  # componentes actuales
+    available: int  # cuántos packs se pueden armar con lo disponible
+
+
+class AvailabilityOut(BaseModel):
+    start: datetime
+    end: datetime
+    items: list[ItemAvailabilityOut]
+    packs: list[PackAvailabilityOut]
+
+
+class CalendarItem(BaseModel):
+    item: ItemRefOut
+    stock: int
+    peak_reserved: int
+    available: int
+    blocks: list[UsageOut]
+
+
+class CalendarOut(BaseModel):
+    start: datetime
+    end: datetime
+    items: list[CalendarItem]
+
+
+# ------------------------------------------------------------------ configuración
+
+
+class SettingsOut(BaseModel):
+    deposit_percent: str
+    retain_deposit_on_cancel: bool
+    next_number: int
+    next_code: str
+
+
+class SettingsPatchIn(_Patch):
+    NOT_NULL = ("deposit_percent", "retain_deposit_on_cancel")
+    deposit_percent: Percent | None = None
+    retain_deposit_on_cancel: bool | None = None

@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import Uuid, and_, delete, func, literal, or_, select, text
@@ -1094,11 +1094,101 @@ async def set_pack_status(ctx: TenantContext, pack_id: UUID, status: str) -> dic
         return await _pack_detail(s, ctx, p.id)
 
 
+
+# ================================================== para otros módulos (reservas)
+# Leen y bloquean elementos y packs dentro de la transacción del que llama (`s`), sin que ese
+# módulo consulte las tablas del catálogo. Bloqueos siempre en orden de id: evita deadlocks.
+
+
+@dataclass(frozen=True)
+class ItemSnapshot:
+    id: UUID
+    code: str | None
+    name: str
+    status: str
+    stock_quantity: int
+    rental_price: Decimal
+
+
+@dataclass(frozen=True)
+class PackSnapshot:
+    id: UUID
+    code: str | None
+    name: str
+    status: str
+    price: Decimal
+    components: tuple[tuple[UUID, int], ...]  # (item_id, cantidad por pack), ordenados por item_id
+
+
+LockMode = Literal["update", "key_share"] | None
+
+
+def _locked(query, lock: LockMode):
+    if lock == "update":
+        return query.with_for_update()
+    if lock == "key_share":  # lo que toma una FK al insertar: no deja borrar ni cambiar el id
+        return query.with_for_update(read=True, key_share=True)
+    return query
+
+
+async def item_snapshots(
+    s: AsyncSession, tenant_id: UUID, item_ids: Iterable[UUID], *, lock: LockMode = None,
+) -> dict[UUID, ItemSnapshot]:
+    """Los elementos pedidos que existen (de cualquier estado). `lock="update"`: FOR UPDATE, para
+    serializar a quienes reservan stock de esos elementos."""
+    ids = sorted(set(item_ids))
+    if not ids:
+        return {}
+    rows = (await s.scalars(_locked(
+        select(Item).where(Item.tenant_id == tenant_id, Item.id.in_(ids)).order_by(Item.id), lock,
+    ))).all()
+    return {
+        it.id: ItemSnapshot(it.id, it.code, it.name, it.status, it.stock_quantity, it.rental_price) for it in rows
+    }
+
+
+async def pack_snapshots(
+    s: AsyncSession, tenant_id: UUID, pack_ids: Iterable[UUID], *, lock: LockMode = None,
+) -> dict[UUID, PackSnapshot]:
+    """Los packs pedidos que existen, con sus componentes actuales."""
+    ids = sorted(set(pack_ids))
+    if not ids:
+        return {}
+    packs = (await s.scalars(_locked(
+        select(Pack).where(Pack.tenant_id == tenant_id, Pack.id.in_(ids)).order_by(Pack.id), lock,
+    ))).all()
+    comps: dict[UUID, list[tuple[UUID, int]]] = {p.id: [] for p in packs}
+    for pi in (await s.scalars(
+        select(PackItem).where(PackItem.tenant_id == tenant_id, PackItem.pack_id.in_(ids)).order_by(PackItem.item_id)
+    )).all():
+        comps[pi.pack_id].append((pi.item_id, pi.quantity))
+    return {p.id: PackSnapshot(p.id, p.code, p.name, p.status, p.price, tuple(comps[p.id])) for p in packs}
+
+
+async def ids_by_code(s: AsyncSession, tenant_id: UUID, kind: Literal["item", "pack"], codes: Iterable[str]) -> dict[str, UUID]:
+    """Código → id de los elementos o packs que existen (los códigos no distinguen mayúsculas)."""
+    model = Item if kind == "item" else Pack
+    codes = list(set(codes))
+    if not codes:
+        return {}
+    rows = await s.execute(select(model.code, model.id).where(model.tenant_id == tenant_id, model.code.in_(codes)))
+    return {code: id_ for code, id_ in rows.all()}
+
+
+async def item_ids_in_category(s: AsyncSession, tenant_id: UUID, category_id: UUID) -> list[UUID]:
+    """Elementos (de cualquier estado) de la categoría y sus subcategorías. 404 si no existe."""
+    await _category(s, tenant_id, category_id)
+    cats = await descendant_ids(s, tenant_id, category_id)
+    return list((await s.scalars(
+        select(Item.id).where(Item.tenant_id == tenant_id, Item.category_id.in_(cats)).order_by(Item.id)
+    )).all())
+
+
 __all__ = [
-    "BULK_MAX", "ITEM_SORTS", "ITEM_STATUSES", "RELATION_KINDS", "UNIT_STATUSES", "ItemFilters",
-    "add_relation", "after_lock", "bulk_update_items", "create_category", "create_item", "create_pack",
+    "BULK_MAX", "ITEM_SORTS", "ITEM_STATUSES", "RELATION_KINDS", "UNIT_STATUSES", "ItemFilters", "ItemSnapshot",
+    "PackSnapshot", "add_relation", "after_lock", "bulk_update_items", "create_category", "create_item", "create_pack",
     "create_unit", "delete_category", "delete_tag", "delete_unit", "descendant_ids", "get_item", "get_pack",
-    "list_categories", "list_items", "list_packs", "list_tags", "list_units", "merge_tag", "money",
-    "parse_money", "remove_relation", "rename_tag", "set_item_status", "set_pack_status", "update_category",
-    "update_item", "update_pack", "update_unit",
+    "item_ids_in_category", "item_snapshots", "list_categories", "list_items", "list_packs", "list_tags", "list_units",
+    "merge_tag", "money", "pack_snapshots", "parse_money", "remove_relation", "rename_tag", "set_item_status",
+    "set_pack_status", "update_category", "update_item", "update_pack", "update_unit"
 ]

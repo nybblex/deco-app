@@ -1024,6 +1024,259 @@ export interface paths {
     patch: operations["update_pack_image_api_tenants__slug__catalog_packs__owner_id__images__image_id__patch"];
     trace?: never;
   };
+  "/api/tenants/{slug}/customers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Customers
+     * @description Por nombre, teléfono o email.
+     */
+    get: operations["list_customers_api_tenants__slug__customers_get"];
+    put?: never;
+    /**
+     * Create Customer
+     * @description 409 `bookings.customer_phone_taken` (con `customer_id`) si el teléfono ya es de otro cliente.
+     */
+    post: operations["create_customer_api_tenants__slug__customers_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/customers/{customer_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Customer */
+    get: operations["get_customer_api_tenants__slug__customers__customer_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Customer
+     * @description 409 si tiene reservas.
+     */
+    delete: operations["delete_customer_api_tenants__slug__customers__customer_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Customer */
+    patch: operations["update_customer_api_tenants__slug__customers__customer_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Bookings
+     * @description `start`/`end`: las reservas cuyo montaje-retiro se solapa con la ventana. `conflict`: con (o
+     *     sin) algún elemento que no alcanza.
+     */
+    get: operations["list_bookings_api_tenants__slug__bookings_get"];
+    put?: never;
+    /**
+     * Create Booking
+     * @description Nace en borrador. `customer_id` o `customer` (alta al vuelo); puede traer líneas.
+     */
+    post: operations["create_booking_api_tenants__slug__bookings_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/upcoming": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Upcoming
+     * @description Cotizadas y confirmadas que ocurren (montaje a retiro) en los próximos `days` días.
+     */
+    get: operations["upcoming_api_tenants__slug__bookings_upcoming_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Settings */
+    get: operations["get_settings_api_tenants__slug__bookings_settings_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update Settings */
+    patch: operations["update_settings_api_tenants__slug__bookings_settings_patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Booking
+     * @description Con líneas, disponibilidad por línea, pagos, saldo y avisos (conflictos de stock).
+     */
+    get: operations["get_booking_api_tenants__slug__bookings__booking_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update Booking
+     * @description Borrador, cotizada o confirmada. En una confirmada, mover fechas revalida el stock (409
+     *     `bookings.insufficient_stock`, o `force` con MANAGE).
+     */
+    patch: operations["update_booking_api_tenants__slug__bookings__booking_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/lines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Replace Lines
+     * @description Reemplaza todas las líneas (atómico). Las que vienen con `id` conservan su precio.
+     */
+    put: operations["replace_lines_api_tenants__slug__bookings__booking_id__lines_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/transition": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Transition
+     * @description borrador → cotizada → confirmada → realizada; cancelar desde las tres primeras; de
+     *     confirmada se puede volver a cotizada (libera el stock). Otra: 409 `bookings.invalid_transition`.
+     */
+    post: operations["transition_api_tenants__slug__bookings__booking_id__transition_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/payments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add Payment
+     * @description Devuelve la reserva con el saldo actualizado.
+     */
+    post: operations["add_payment_api_tenants__slug__bookings__booking_id__payments_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/payments/{payment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Payment */
+    delete: operations["delete_payment_api_tenants__slug__bookings__booking_id__payments__payment_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/availability": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Availability
+     * @description Por elemento: stock, pico de uso de las reservas confirmadas en la ventana, disponible y
+     *     qué reservas lo usan. Los packs se expanden a sus componentes actuales.
+     */
+    get: operations["availability_api_tenants__slug__availability_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/calendar": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Calendar
+     * @description Por elemento, los bloques de reservas de la ventana (confirmadas y, si se pide, cotizadas).
+     */
+    get: operations["calendar_api_tenants__slug__calendar_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1277,6 +1530,268 @@ export interface components {
       /** Offset */
       offset: number;
     };
+    /** AvailabilityOut */
+    AvailabilityOut: {
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Items */
+      items: components["schemas"]["ItemAvailabilityOut"][];
+      /** Packs */
+      packs: components["schemas"]["PackAvailabilityOut"][];
+    };
+    /** BookingDetail */
+    BookingDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Number */
+      number: number;
+      /** Code */
+      code: string;
+      /** Title */
+      title: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "quoted" | "confirmed" | "completed" | "cancelled";
+      customer: components["schemas"]["CustomerRef"];
+      /**
+       * Setup Start
+       * Format: date-time
+       */
+      setup_start: string;
+      /**
+       * Event Start
+       * Format: date-time
+       */
+      event_start: string;
+      /**
+       * Event End
+       * Format: date-time
+       */
+      event_end: string;
+      /**
+       * Pickup End
+       * Format: date-time
+       */
+      pickup_end: string;
+      /** Venue Address */
+      venue_address: string | null;
+      /** Currency */
+      currency: string;
+      /** Total */
+      total: string;
+      /** Deposit Amount */
+      deposit_amount: string;
+      /** Paid Total */
+      paid_total: string;
+      /** Balance */
+      balance: string;
+      /** Has Conflict */
+      has_conflict: boolean;
+      /** Overbooking Forced */
+      overbooking_forced: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Venue Notes */
+      venue_notes: string | null;
+      /** Notes */
+      notes: string | null;
+      /** Subtotal */
+      subtotal: string;
+      /** Discount Total */
+      discount_total: string;
+      /** Deposit Percent */
+      deposit_percent: string;
+      /** Deposit Manual */
+      deposit_manual: boolean;
+      /** Deposit Paid */
+      deposit_paid: string;
+      /** Refunded Total */
+      refunded_total: string;
+      /** Confirmed At */
+      confirmed_at: string | null;
+      /** Completed At */
+      completed_at: string | null;
+      /** Cancelled At */
+      cancelled_at: string | null;
+      /** Cancel Reason */
+      cancel_reason: string | null;
+      /** Deposit Retained */
+      deposit_retained: boolean | null;
+      /** Lines */
+      lines: components["schemas"]["LineOut"][];
+      /** Payments */
+      payments: components["schemas"]["PaymentOut"][];
+      /** Warnings */
+      warnings: components["schemas"]["WarningOut"][];
+    };
+    /** BookingIn */
+    BookingIn: {
+      /** Customer Id */
+      customer_id?: string | null;
+      customer?: components["schemas"]["CustomerIn"] | null;
+      /** Title */
+      title: string;
+      /**
+       * Setup Start
+       * Format: date-time
+       */
+      setup_start: string;
+      /**
+       * Event Start
+       * Format: date-time
+       */
+      event_start: string;
+      /**
+       * Event End
+       * Format: date-time
+       */
+      event_end: string;
+      /**
+       * Pickup End
+       * Format: date-time
+       */
+      pickup_end: string;
+      /** Venue Address */
+      venue_address?: string | null;
+      /** Venue Notes */
+      venue_notes?: string | null;
+      /** Notes */
+      notes?: string | null;
+      /** Deposit Percent */
+      deposit_percent?: string | null;
+      /** Deposit Amount */
+      deposit_amount?: string | null;
+      /** Lines */
+      lines?: components["schemas"]["LineIn"][] | null;
+    };
+    /** BookingOut */
+    BookingOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Number */
+      number: number;
+      /** Code */
+      code: string;
+      /** Title */
+      title: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "quoted" | "confirmed" | "completed" | "cancelled";
+      customer: components["schemas"]["CustomerRef"];
+      /**
+       * Setup Start
+       * Format: date-time
+       */
+      setup_start: string;
+      /**
+       * Event Start
+       * Format: date-time
+       */
+      event_start: string;
+      /**
+       * Event End
+       * Format: date-time
+       */
+      event_end: string;
+      /**
+       * Pickup End
+       * Format: date-time
+       */
+      pickup_end: string;
+      /** Venue Address */
+      venue_address: string | null;
+      /** Currency */
+      currency: string;
+      /** Total */
+      total: string;
+      /** Deposit Amount */
+      deposit_amount: string;
+      /** Paid Total */
+      paid_total: string;
+      /** Balance */
+      balance: string;
+      /** Has Conflict */
+      has_conflict: boolean;
+      /** Overbooking Forced */
+      overbooking_forced: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** BookingPatchIn */
+    BookingPatchIn: {
+      /** Customer Id */
+      customer_id?: string | null;
+      /** Title */
+      title?: string | null;
+      /** Setup Start */
+      setup_start?: string | null;
+      /** Event Start */
+      event_start?: string | null;
+      /** Event End */
+      event_end?: string | null;
+      /** Pickup End */
+      pickup_end?: string | null;
+      /** Venue Address */
+      venue_address?: string | null;
+      /** Venue Notes */
+      venue_notes?: string | null;
+      /** Notes */
+      notes?: string | null;
+      /** Deposit Percent */
+      deposit_percent?: string | null;
+      /** Deposit Amount */
+      deposit_amount?: string | null;
+      /**
+       * Force
+       * @default false
+       */
+      force: boolean;
+    };
+    /** BookingsPage */
+    BookingsPage: {
+      /** Items */
+      items: components["schemas"]["BookingOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
     /** BrokerCreateIn */
     BrokerCreateIn: {
       /** Email */
@@ -1336,6 +1851,33 @@ export interface components {
       rental_price?: string | null;
       add_tags?: components["schemas"]["TagsIn"] | null;
       remove_tags?: components["schemas"]["TagsIn"] | null;
+    };
+    /** CalendarItem */
+    CalendarItem: {
+      item: components["schemas"]["ItemRefOut"];
+      /** Stock */
+      stock: number;
+      /** Peak Reserved */
+      peak_reserved: number;
+      /** Available */
+      available: number;
+      /** Blocks */
+      blocks: components["schemas"]["UsageOut"][];
+    };
+    /** CalendarOut */
+    CalendarOut: {
+      /**
+       * Start
+       * Format: date-time
+       */
+      start: string;
+      /**
+       * End
+       * Format: date-time
+       */
+      end: string;
+      /** Items */
+      items: components["schemas"]["CalendarItem"][];
     };
     /** CategoryIn */
     CategoryIn: {
@@ -1452,6 +1994,119 @@ export interface components {
        * Format: date-time
        */
       urls_expire_at: string;
+    };
+    /** CustomerDetail */
+    CustomerDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Phone */
+      phone: string | null;
+      /** Email */
+      email: string | null;
+      /** Notes */
+      notes: string | null;
+      /** Booking Count */
+      booking_count: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Bookings */
+      bookings: components["schemas"]["BookingOut"][];
+    };
+    /** CustomerIn */
+    CustomerIn: {
+      /** Name */
+      name: string;
+      /** Phone */
+      phone?: string | null;
+      /** Email */
+      email?: string | null;
+      /** Notes */
+      notes?: string | null;
+    };
+    /** CustomerMini */
+    CustomerMini: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+    };
+    /** CustomerOut */
+    CustomerOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Phone */
+      phone: string | null;
+      /** Email */
+      email: string | null;
+      /** Notes */
+      notes: string | null;
+      /** Booking Count */
+      booking_count: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** CustomerPatchIn */
+    CustomerPatchIn: {
+      /** Name */
+      name?: string | null;
+      /** Phone */
+      phone?: string | null;
+      /** Email */
+      email?: string | null;
+      /** Notes */
+      notes?: string | null;
+    };
+    /** CustomerRef */
+    CustomerRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Phone */
+      phone: string | null;
+    };
+    /** CustomersPage */
+    CustomersPage: {
+      /** Items */
+      items: components["schemas"]["CustomerOut"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -1586,6 +2241,18 @@ export interface components {
       email: string;
       /** Role */
       role: string;
+    };
+    /** ItemAvailabilityOut */
+    ItemAvailabilityOut: {
+      item: components["schemas"]["ItemRefOut"];
+      /** Stock */
+      stock: number;
+      /** Peak Reserved */
+      peak_reserved: number;
+      /** Available */
+      available: number;
+      /** Bookings */
+      bookings: components["schemas"]["UsageOut"][];
     };
     /** ItemDetail */
     ItemDetail: {
@@ -1827,6 +2494,23 @@ export interface components {
        */
       status: "active" | "archived";
     };
+    /** ItemRefOut */
+    ItemRefOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Code */
+      code: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "archived";
+    };
     /** ItemRelations */
     ItemRelations: {
       /** Outgoing */
@@ -1844,6 +2528,98 @@ export interface components {
       limit: number;
       /** Offset */
       offset: number;
+    };
+    /**
+     * LineAvailability
+     * @description De un elemento de la línea, para toda la reserva.
+     */
+    LineAvailability: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /** Needed */
+      needed: number;
+      /** Stock */
+      stock: number;
+      /** Reserved */
+      reserved: number;
+      /** Available */
+      available: number;
+      /** Conflict */
+      conflict: boolean;
+    };
+    /** LineComponentOut */
+    LineComponentOut: {
+      item: components["schemas"]["ItemRefOut"];
+      /** Quantity */
+      quantity: number;
+      /** Total Quantity */
+      total_quantity: number;
+    };
+    /**
+     * LineIn
+     * @description Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian
+     *     cantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`.
+     */
+    LineIn: {
+      /** Id */
+      id?: string | null;
+      /** Kind */
+      kind?: ("item" | "pack" | "custom") | null;
+      /** Item Id */
+      item_id?: string | null;
+      /** Pack Id */
+      pack_id?: string | null;
+      /** Description */
+      description?: string | null;
+      /**
+       * Quantity
+       * @default 1
+       */
+      quantity: number;
+      /** Unit Price */
+      unit_price?: string | null;
+    };
+    /** LineOut */
+    LineOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Position */
+      position: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "item" | "pack" | "custom";
+      item: components["schemas"]["ItemRefOut"] | null;
+      pack: components["schemas"]["ItemRefOut"] | null;
+      /** Description */
+      description: string;
+      /** Quantity */
+      quantity: number;
+      /** Unit Price */
+      unit_price: string;
+      /** Line Total */
+      line_total: string;
+      /** Components */
+      components: components["schemas"]["LineComponentOut"][];
+      /** Availability */
+      availability: components["schemas"]["LineAvailability"][];
+    };
+    /** LinesIn */
+    LinesIn: {
+      /** Lines */
+      lines: components["schemas"]["LineIn"][];
+      /**
+       * Force
+       * @default false
+       */
+      force: boolean;
     };
     /** LoginIn */
     LoginIn: {
@@ -1950,6 +2726,24 @@ export interface components {
        * Format: date-time
        */
       expires_at: string;
+    };
+    /** PackAvailabilityOut */
+    PackAvailabilityOut: {
+      pack: components["schemas"]["ItemRefOut"];
+      /** Items */
+      items: components["schemas"]["PackComponentRef"][];
+      /** Available */
+      available: number;
+    };
+    /** PackComponentRef */
+    PackComponentRef: {
+      /**
+       * Item Id
+       * Format: uuid
+       */
+      item_id: string;
+      /** Quantity */
+      quantity: number;
     };
     /** PackDetail */
     PackDetail: {
@@ -2119,6 +2913,61 @@ export interface components {
       /** New Password */
       new_password: string;
     };
+    /** PaymentIn */
+    PaymentIn: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "deposit" | "balance" | "other" | "refund";
+      /**
+       * Amount
+       * @description Monto decimal como string
+       * @example 25.00
+       */
+      amount: string;
+      /** Paid On */
+      paid_on?: string | null;
+      /**
+       * Method
+       * @enum {string}
+       */
+      method: "transfer" | "cash" | "card" | "other";
+      /** Note */
+      note?: string | null;
+    };
+    /** PaymentOut */
+    PaymentOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "deposit" | "balance" | "other" | "refund";
+      /** Amount */
+      amount: string;
+      /**
+       * Paid On
+       * Format: date
+       */
+      paid_on: string;
+      /**
+       * Method
+       * @enum {string}
+       */
+      method: "transfer" | "cash" | "card" | "other";
+      /** Note */
+      note: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
     /** PendingInvitationOut */
     PendingInvitationOut: {
       /**
@@ -2244,6 +3093,24 @@ export interface components {
       /** Note */
       note: string | null;
       item: components["schemas"]["ItemRef"];
+    };
+    /** SettingsOut */
+    SettingsOut: {
+      /** Deposit Percent */
+      deposit_percent: string;
+      /** Retain Deposit On Cancel */
+      retain_deposit_on_cancel: boolean;
+      /** Next Number */
+      next_number: number;
+      /** Next Code */
+      next_code: string;
+    };
+    /** SettingsPatchIn */
+    SettingsPatchIn: {
+      /** Deposit Percent */
+      deposit_percent?: string | null;
+      /** Retain Deposit On Cancel */
+      retain_deposit_on_cancel?: boolean | null;
     };
     /** TagGroups */
     TagGroups: {
@@ -2422,6 +3289,23 @@ export interface components {
       /** Status */
       status: string;
     };
+    /** TransitionIn */
+    TransitionIn: {
+      /**
+       * To
+       * @enum {string}
+       */
+      to: "draft" | "quoted" | "confirmed" | "completed" | "cancelled";
+      /**
+       * Force
+       * @default false
+       */
+      force: boolean;
+      /** Cancel Reason */
+      cancel_reason?: string | null;
+      /** Deposit Retained */
+      deposit_retained?: boolean | null;
+    };
     /** UnitIn */
     UnitIn: {
       /** Code */
@@ -2475,6 +3359,48 @@ export interface components {
       status?: ("available" | "maintenance" | "retired") | null;
       /** Notes */
       notes?: string | null;
+    };
+    /** UsageOut */
+    UsageOut: {
+      /**
+       * Booking Id
+       * Format: uuid
+       */
+      booking_id: string;
+      /** Number */
+      number: number;
+      /** Code */
+      code: string;
+      /** Title */
+      title: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "draft" | "quoted" | "confirmed" | "completed" | "cancelled";
+      customer: components["schemas"]["CustomerMini"];
+      /**
+       * Setup Start
+       * Format: date-time
+       */
+      setup_start: string;
+      /**
+       * Event Start
+       * Format: date-time
+       */
+      event_start: string;
+      /**
+       * Event End
+       * Format: date-time
+       */
+      event_end: string;
+      /**
+       * Pickup End
+       * Format: date-time
+       */
+      pickup_end: string;
+      /** Quantity */
+      quantity: number;
     };
     /** UserAccessOut */
     UserAccessOut: {
@@ -4990,6 +5916,641 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ImageOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_customers_api_tenants__slug__customers_get: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomersPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_customer_api_tenants__slug__customers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_customer_api_tenants__slug__customers__customer_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_customer_api_tenants__slug__customers__customer_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_customer_api_tenants__slug__customers__customer_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_bookings_api_tenants__slug__bookings_get: {
+    parameters: {
+      query?: {
+        status?: ("draft" | "quoted" | "confirmed" | "completed" | "cancelled")[] | null;
+        /** @description Fecha (`2026-12-19`, el día entero en la zona del negocio) o ISO 8601 */
+        start?: string | null;
+        /** @description Fecha (`2026-12-19`, el día entero en la zona del negocio) o ISO 8601 */
+        end?: string | null;
+        customer_id?: string | null;
+        /** @description Número (R-0012), título o cliente */
+        q?: string | null;
+        conflict?: boolean | null;
+        sort?:
+          | "number"
+          | "-number"
+          | "setup_start"
+          | "-setup_start"
+          | "event_start"
+          | "-event_start"
+          | "updated_at"
+          | "-updated_at";
+        limit?: number;
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingsPage"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_booking_api_tenants__slug__bookings_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BookingIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  upcoming_api_tenants__slug__bookings_upcoming_get: {
+    parameters: {
+      query?: {
+        days?: number;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_settings_api_tenants__slug__bookings_settings_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_settings_api_tenants__slug__bookings_settings_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SettingsPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SettingsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_booking_api_tenants__slug__bookings__booking_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_booking_api_tenants__slug__bookings__booking_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BookingPatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  replace_lines_api_tenants__slug__bookings__booking_id__lines_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["LinesIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  transition_api_tenants__slug__bookings__booking_id__transition_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransitionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_payment_api_tenants__slug__bookings__booking_id__payments_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_payment_api_tenants__slug__bookings__booking_id__payments__payment_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        payment_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  availability_api_tenants__slug__availability_get: {
+    parameters: {
+      query: {
+        start: string;
+        end: string;
+        item_ids?: string[] | null;
+        pack_ids?: string[] | null;
+        exclude_booking_id?: string | null;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AvailabilityOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  calendar_api_tenants__slug__calendar_get: {
+    parameters: {
+      query: {
+        start: string;
+        end: string;
+        item_ids?: string[] | null;
+        category_id?: string | null;
+        include_quoted?: boolean;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CalendarOut"];
         };
       };
       /** @description Validation Error */
