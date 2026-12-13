@@ -32,11 +32,17 @@ backend/
       schemas.py, api.py  /api/tenants/{slug}/catalog/...
       images.py           fotos (subida firmada, orden, portada); image_processing.py e image_jobs.py (worker)
       seed_demo.py        catálogo de ejemplo (CLI seed-demo-catalog)
-    cli.py                `python -m app.cli` (create-platform-user, create-tenant, reset-link, seed-demo-catalog)
+    modules/bookings/     clientes, reservas, disponibilidad, pagos (docs/modules/bookings.md)
+      service.py          API pública del módulo; availability.py (barrido), customers.py
+      schemas.py, api.py  /api/tenants/{slug}/{customers,bookings,availability,calendar}
+      seed_demo.py        reservas de ejemplo (CLI seed-demo-bookings)
+    cli.py                `python -m app.cli` (create-platform-user, create-tenant, reset-link, seed-demo-catalog,
+                          seed-demo-bookings)
     export_openapi.py     `python -m app.export_openapi`: OpenAPI sin servidor (cliente de web/)
     api/health.py         GET /health y GET /health/deep
     workers/hatchet.py    cliente de Hatchet y tarea deco-ping (perezosos)
     workers/catalog_images.py  tareas de fotos del catálogo (process, delete, cleanup)
+    workers/bookings.py   cron bookings-autocomplete (confirmadas → realizadas)
     workers/main.py       worker deco-worker: `python -m app.workers.main`
     db/migration_helpers.py  helpers para migraciones (RLS, permisos)
   migrations/             Alembic (versiones en platform.alembic_version)
@@ -151,9 +157,11 @@ uv run python -m app.cli create-platform-user --email ... --name ... --role supe
 uv run python -m app.cli create-tenant --slug ... --name ... --owner-email ... --owner-name ...
 uv run python -m app.cli reset-link --email ...     # link de reset (24 h), último recurso
 uv run python -m app.cli seed-demo-catalog --tenant demo   # catálogo de ejemplo (idempotente)
+uv run python -m app.cli seed-demo-bookings --tenant demo  # clientes y reservas de ejemplo (después del catálogo)
 # en un droplet, desde /srv/deco:
 docker compose --env-file .env --env-file release.env run --rm api python -m app.cli ...
 ```
 
-Detalle en [docs/modules/platform.md](../docs/modules/platform.md#cli) y, para el seed, en
-[docs/modules/catalog.md](../docs/modules/catalog.md#datos-de-ejemplo).
+Detalle en [docs/modules/platform.md](../docs/modules/platform.md#cli) y, para los seeds, en
+[docs/modules/catalog.md](../docs/modules/catalog.md#datos-de-ejemplo) y
+[docs/modules/bookings.md](../docs/modules/bookings.md#datos-de-ejemplo).

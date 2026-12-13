@@ -156,6 +156,16 @@ ella. El servicio tiene las mismas y un test verifica que coincidan.
 - Acepta entre 1 y 500 ids (si no, 422). Los repetidos cuentan una vez.
 - `category_id: null` quita la categoría. `remove_tags` solo quita etiquetas que existen.
 
+### Para otros módulos
+
+Reservas (`docs/modules/bookings.md`) lee y bloquea el catálogo solo por estas funciones de
+`service.py`, que corren en la transacción del que llama:
+- `item_snapshots(s, tenant_id, ids, lock=None|"update"|"key_share")` y `pack_snapshots(...)`
+  (con sus componentes): datos mínimos (nombre, código, estado, stock, precio). Los bloqueos van
+  siempre en orden de id.
+- `ids_by_code(s, tenant_id, "item"|"pack", códigos)` e `item_ids_in_category(s, tenant_id, id)`
+  (con subcategorías).
+
 ### Auditoría
 
 En el audit del negocio (`platform.audit_log`, Configuración › Actividad en la console), con

@@ -10,6 +10,8 @@ Commands:
     reset-link --email E        password reset link (24 h, single use): last-resort recovery
     seed-demo-catalog --tenant S [--force]
                                 sample catalog (idempotent); refuses unless the tenant is `demo`
+    seed-demo-bookings --tenant S [--force]
+                                sample customers and bookings (idempotent; needs the sample catalog)
 """
 
 import argparse
@@ -20,6 +22,7 @@ import sys
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.errors import DomainError
+from app.modules.bookings.seed_demo import CatalogMissing, seed_demo_bookings
 from app.modules.catalog.seed_demo import SeedRefused, seed_demo_catalog
 from app.modules.platform import accounts, service
 
@@ -71,6 +74,16 @@ async def _seed_demo_catalog(args: argparse.Namespace) -> None:
         print(f"Demo catalog for tenant {tenant} is already complete: nothing to do")
 
 
+async def _seed_demo_bookings(args: argparse.Namespace) -> None:
+    created = await seed_demo_bookings(args.tenant, force=args.force)
+    tenant = created.pop("tenant")
+    if any(created.values()):
+        summary = ", ".join(f"{n} {what}" for what, n in created.items())
+        print(f"Seeded demo bookings for tenant {tenant}: created {summary}")
+    else:
+        print(f"Demo bookings for tenant {tenant} are already complete: nothing to do")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Deco admin CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -99,6 +112,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tenant", required=True, help="tenant slug")
     p.add_argument("--force", action="store_true", help="allow a tenant other than `demo`")
     p.set_defaults(func=_seed_demo_catalog)
+
+    p = sub.add_parser("seed-demo-bookings", help="create sample customers and bookings (idempotent)")
+    p.add_argument("--tenant", required=True, help="tenant slug")
+    p.add_argument("--force", action="store_true", help="allow a tenant other than `demo`")
+    p.set_defaults(func=_seed_demo_bookings)
     return parser
 
 
@@ -118,6 +136,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except SeedRefused as exc:
         print(f"error: tenant {exc} is not `demo`; pass --force to seed it anyway", file=sys.stderr)
+        return 1
+    except CatalogMissing as exc:
+        print(f"error: the sample catalog is missing ({exc}); run seed-demo-catalog first", file=sys.stderr)
         return 1
     return 0
 
