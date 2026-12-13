@@ -1199,6 +1199,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/tenants/{slug}/bookings/{booking_id}/logistics/recalculate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Recalculate Logistics
+     * @description Regenera las líneas de logística con las zonas y recargos de hoy (borrador y cotizada; en
+     *     otro estado, 409 `bookings.logistics_frozen`). Pisa las editadas a mano: aviso
+     *     `bookings.warning.logistics_overwritten`.
+     */
+    post: operations["recalculate_logistics_api_tenants__slug__bookings__booking_id__logistics_recalculate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/tenants/{slug}/bookings/{booking_id}/payments": {
     parameters: {
       query?: never;
@@ -1275,6 +1297,114 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/booking-zones": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Zones
+     * @description En el orden del negocio.
+     */
+    get: operations["list_zones_api_tenants__slug__booking_zones_get"];
+    put?: never;
+    /**
+     * Create Zone
+     * @description 409 `bookings.zone_name_taken` si el nombre ya existe (sin distinguir mayúsculas).
+     */
+    post: operations["create_zone_api_tenants__slug__booking_zones_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/booking-zones/order": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Reorder Zones
+     * @description Todas las zonas en el orden nuevo, en una transacción (409 si falta o sobra alguna).
+     */
+    put: operations["reorder_zones_api_tenants__slug__booking_zones_order_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/booking-zones/{zone_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Zone
+     * @description 409 `bookings.zone_in_use` si alguna reserva la usa: desactivarla.
+     */
+    delete: operations["delete_zone_api_tenants__slug__booking_zones__zone_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Zone
+     * @description Desactivar (`active: false`): no se puede elegir en reservas nuevas; las que la usan la conservan.
+     */
+    patch: operations["update_zone_api_tenants__slug__booking_zones__zone_id__patch"];
+    trace?: never;
+  };
+  "/api/tenants/{slug}/booking-surcharges": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Surcharges */
+    get: operations["list_surcharges_api_tenants__slug__booking_surcharges_get"];
+    put?: never;
+    /**
+     * Create Surcharge
+     * @description 422 `bookings.surcharge_empty` si inicio = fin; 409 `bookings.surcharge_overlap` si se superpone
+     *     con otra activa.
+     */
+    post: operations["create_surcharge_api_tenants__slug__booking_surcharges_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/booking-surcharges/{surcharge_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Surcharge */
+    delete: operations["delete_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Surcharge */
+    patch: operations["update_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__patch"];
     trace?: never;
   };
 }
@@ -1602,6 +1732,8 @@ export interface components {
       has_conflict: boolean;
       /** Overbooking Forced */
       overbooking_forced: boolean;
+      /** Quote Expires At */
+      quote_expires_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -1616,6 +1748,9 @@ export interface components {
       venue_notes: string | null;
       /** Notes */
       notes: string | null;
+      zone: components["schemas"]["ZoneRef"] | null;
+      /** Logistics Edited */
+      logistics_edited: boolean;
       /** Subtotal */
       subtotal: string;
       /** Discount Total */
@@ -1684,6 +1819,8 @@ export interface components {
       deposit_amount?: string | null;
       /** Lines */
       lines?: components["schemas"]["LineIn"][] | null;
+      /** Zone Id */
+      zone_id?: string | null;
     };
     /** BookingOut */
     BookingOut: {
@@ -1740,6 +1877,8 @@ export interface components {
       has_conflict: boolean;
       /** Overbooking Forced */
       overbooking_forced: boolean;
+      /** Quote Expires At */
+      quote_expires_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -1775,6 +1914,8 @@ export interface components {
       deposit_percent?: string | null;
       /** Deposit Amount */
       deposit_amount?: string | null;
+      /** Zone Id */
+      zone_id?: string | null;
       /**
        * Force
        * @default false
@@ -2566,12 +2707,16 @@ export interface components {
      * LineIn
      * @description Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian
      *     cantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`.
+     *
+     *     Logística (`logistics`, `logistics_surcharge`): la genera el servicio. Con `id` se respeta
+     *     (precio y descripción, solo MANAGE; la cantidad no cambia); sin `id` se ignora; si no viene,
+     *     se conserva.
      */
     LineIn: {
       /** Id */
       id?: string | null;
       /** Kind */
-      kind?: ("item" | "pack" | "custom") | null;
+      kind?: ("item" | "pack" | "custom" | "logistics" | "logistics_surcharge") | null;
       /** Item Id */
       item_id?: string | null;
       /** Pack Id */
@@ -2599,7 +2744,7 @@ export interface components {
        * Kind
        * @enum {string}
        */
-      kind: "item" | "pack" | "custom";
+      kind: "item" | "pack" | "custom" | "logistics" | "logistics_surcharge";
       item: components["schemas"]["ItemRefOut"] | null;
       pack: components["schemas"]["ItemRefOut"] | null;
       /** Description */
@@ -2612,6 +2757,10 @@ export interface components {
       line_total: string;
       /** Catalog Price */
       catalog_price: string | null;
+      /** Logistics Concept */
+      logistics_concept: ("transport_out" | "transport_back" | "setup" | "teardown") | null;
+      /** Edited */
+      edited: boolean;
       /** Components */
       components: components["schemas"]["LineComponentOut"][];
       /** Availability */
@@ -3110,6 +3259,12 @@ export interface components {
       next_number: number;
       /** Next Code */
       next_code: string;
+      /** Quote Validity Days */
+      quote_validity_days: number;
+      /** Setup Duration Minutes */
+      setup_duration_minutes: number;
+      /** Teardown Duration Minutes */
+      teardown_duration_minutes: number;
     };
     /** SettingsPatchIn */
     SettingsPatchIn: {
@@ -3117,6 +3272,108 @@ export interface components {
       deposit_percent?: string | null;
       /** Retain Deposit On Cancel */
       retain_deposit_on_cancel?: boolean | null;
+      /** Quote Validity Days */
+      quote_validity_days?: number | null;
+      /** Setup Duration Minutes */
+      setup_duration_minutes?: number | null;
+      /** Teardown Duration Minutes */
+      teardown_duration_minutes?: number | null;
+    };
+    /**
+     * SurchargeIn
+     * @description Franja `[start_time, end_time)` en hora local; si start > end cruza la medianoche.
+     */
+    SurchargeIn: {
+      /** Name */
+      name: string;
+      /**
+       * Start Time
+       * @description Hora local del negocio (HH:MM)
+       * @example 19:00
+       */
+      start_time: string;
+      /**
+       * End Time
+       * @description Hora local del negocio (HH:MM)
+       * @example 19:00
+       */
+      end_time: string;
+      /**
+       * Transport Out Extra
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      transport_out_extra: string;
+      /**
+       * Transport Back Extra
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      transport_back_extra: string;
+      /**
+       * Setup Extra
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      setup_extra: string;
+      /**
+       * Teardown Extra
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      teardown_extra: string;
+      /**
+       * Active
+       * @default true
+       */
+      active: boolean;
+    };
+    /** SurchargeOut */
+    SurchargeOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Start Time */
+      start_time: string;
+      /** End Time */
+      end_time: string;
+      /** Active */
+      active: boolean;
+      /** Transport Out Extra */
+      transport_out_extra: string;
+      /** Transport Back Extra */
+      transport_back_extra: string;
+      /** Setup Extra */
+      setup_extra: string;
+      /** Teardown Extra */
+      teardown_extra: string;
+    };
+    /** SurchargePatchIn */
+    SurchargePatchIn: {
+      /** Name */
+      name?: string | null;
+      /** Start Time */
+      start_time?: string | null;
+      /** End Time */
+      end_time?: string | null;
+      /** Transport Out Extra */
+      transport_out_extra?: string | null;
+      /** Transport Back Extra */
+      transport_back_extra?: string | null;
+      /** Setup Extra */
+      setup_extra?: string | null;
+      /** Teardown Extra */
+      teardown_extra?: string | null;
+      /** Active */
+      active?: boolean | null;
     };
     /** TagGroups */
     TagGroups: {
@@ -3482,6 +3739,100 @@ export interface components {
       params: {
         [key: string]: unknown;
       };
+    };
+    /** ZoneIn */
+    ZoneIn: {
+      /** Name */
+      name: string;
+      /**
+       * Transport Out Price
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      transport_out_price: string;
+      /**
+       * Transport Back Price
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      transport_back_price: string;
+      /**
+       * Setup Price
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      setup_price: string;
+      /**
+       * Teardown Price
+       * @description Monto decimal como string
+       * @default 0
+       * @example 25.00
+       */
+      teardown_price: string;
+      /**
+       * Active
+       * @default true
+       */
+      active: boolean;
+    };
+    /** ZoneOrderIn */
+    ZoneOrderIn: {
+      /** Ids */
+      ids: string[];
+    };
+    /** ZoneOut */
+    ZoneOut: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Active */
+      active: boolean;
+      /** Sort Order */
+      sort_order: number;
+      /** Transport Out Price */
+      transport_out_price: string;
+      /** Transport Back Price */
+      transport_back_price: string;
+      /** Setup Price */
+      setup_price: string;
+      /** Teardown Price */
+      teardown_price: string;
+      /** In Use */
+      in_use: boolean;
+    };
+    /** ZonePatchIn */
+    ZonePatchIn: {
+      /** Name */
+      name?: string | null;
+      /** Transport Out Price */
+      transport_out_price?: string | null;
+      /** Transport Back Price */
+      transport_back_price?: string | null;
+      /** Setup Price */
+      setup_price?: string | null;
+      /** Teardown Price */
+      teardown_price?: string | null;
+      /** Active */
+      active?: boolean | null;
+    };
+    /** ZoneRef */
+    ZoneRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Active */
+      active: boolean;
     };
   };
   responses: never;
@@ -6429,6 +6780,38 @@ export interface operations {
       };
     };
   };
+  recalculate_logistics_api_tenants__slug__bookings__booking_id__logistics_recalculate_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   add_payment_api_tenants__slug__bookings__booking_id__payments_post: {
     parameters: {
       query?: never;
@@ -6557,6 +6940,307 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["CalendarOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_zones_api_tenants__slug__booking_zones_get: {
+    parameters: {
+      query?: {
+        active?: boolean | null;
+      };
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_zone_api_tenants__slug__booking_zones_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reorder_zones_api_tenants__slug__booking_zones_order_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZoneOrderIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_zone_api_tenants__slug__booking_zones__zone_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_zone_api_tenants__slug__booking_zones__zone_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        zone_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ZonePatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ZoneOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_surcharges_api_tenants__slug__booking_surcharges_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SurchargeOut"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_surcharge_api_tenants__slug__booking_surcharges_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SurchargeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SurchargeOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        surcharge_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        surcharge_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SurchargePatchIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SurchargeOut"];
         };
       };
       /** @description Validation Error */

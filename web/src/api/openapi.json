@@ -4899,6 +4899,57 @@
         }
       }
     },
+    "/api/tenants/{slug}/bookings/{booking_id}/logistics/recalculate": {
+      "post": {
+        "tags": ["bookings"],
+        "summary": "Recalculate Logistics",
+        "description": "Regenera las líneas de logística con las zonas y recargos de hoy (borrador y cotizada; en\notro estado, 409 `bookings.logistics_frozen`). Pisa las editadas a mano: aviso\n`bookings.warning.logistics_overwritten`.",
+        "operationId": "recalculate_logistics_api_tenants__slug__bookings__booking_id__logistics_recalculate_post",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/tenants/{slug}/bookings/{booking_id}/payments": {
       "post": {
         "tags": ["bookings"],
@@ -5228,6 +5279,468 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/booking-zones": {
+      "get": {
+        "tags": ["bookings", "booking-zones"],
+        "summary": "List Zones",
+        "description": "En el orden del negocio.",
+        "operationId": "list_zones_api_tenants__slug__booking_zones_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Active"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ZoneOut"
+                  },
+                  "title": "Response List Zones Api Tenants  Slug  Booking Zones Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["bookings", "booking-zones"],
+        "summary": "Create Zone",
+        "description": "409 `bookings.zone_name_taken` si el nombre ya existe (sin distinguir mayúsculas).",
+        "operationId": "create_zone_api_tenants__slug__booking_zones_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/booking-zones/order": {
+      "put": {
+        "tags": ["bookings", "booking-zones"],
+        "summary": "Reorder Zones",
+        "description": "Todas las zonas en el orden nuevo, en una transacción (409 si falta o sobra alguna).",
+        "operationId": "reorder_zones_api_tenants__slug__booking_zones_order_put",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneOrderIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ZoneOut"
+                  },
+                  "title": "Response Reorder Zones Api Tenants  Slug  Booking Zones Order Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/booking-zones/{zone_id}": {
+      "patch": {
+        "tags": ["bookings", "booking-zones"],
+        "summary": "Update Zone",
+        "description": "Desactivar (`active: false`): no se puede elegir en reservas nuevas; las que la usan la conservan.",
+        "operationId": "update_zone_api_tenants__slug__booking_zones__zone_id__patch",
+        "parameters": [
+          {
+            "name": "zone_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Zone Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonePatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["bookings", "booking-zones"],
+        "summary": "Delete Zone",
+        "description": "409 `bookings.zone_in_use` si alguna reserva la usa: desactivarla.",
+        "operationId": "delete_zone_api_tenants__slug__booking_zones__zone_id__delete",
+        "parameters": [
+          {
+            "name": "zone_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Zone Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/booking-surcharges": {
+      "get": {
+        "tags": ["bookings", "booking-surcharges"],
+        "summary": "List Surcharges",
+        "operationId": "list_surcharges_api_tenants__slug__booking_surcharges_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SurchargeOut"
+                  },
+                  "title": "Response List Surcharges Api Tenants  Slug  Booking Surcharges Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["bookings", "booking-surcharges"],
+        "summary": "Create Surcharge",
+        "description": "422 `bookings.surcharge_empty` si inicio = fin; 409 `bookings.surcharge_overlap` si se superpone\ncon otra activa.",
+        "operationId": "create_surcharge_api_tenants__slug__booking_surcharges_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SurchargeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurchargeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/booking-surcharges/{surcharge_id}": {
+      "patch": {
+        "tags": ["bookings", "booking-surcharges"],
+        "summary": "Update Surcharge",
+        "operationId": "update_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__patch",
+        "parameters": [
+          {
+            "name": "surcharge_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Surcharge Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SurchargePatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SurchargeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["bookings", "booking-surcharges"],
+        "summary": "Delete Surcharge",
+        "operationId": "delete_surcharge_api_tenants__slug__booking_surcharges__surcharge_id__delete",
+        "parameters": [
+          {
+            "name": "surcharge_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Surcharge Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -5982,6 +6495,18 @@
             "type": "boolean",
             "title": "Overbooking Forced"
           },
+          "quote_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Expires At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6013,6 +6538,20 @@
               }
             ],
             "title": "Notes"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ZoneRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logistics_edited": {
+            "type": "boolean",
+            "title": "Logistics Edited"
           },
           "subtotal": {
             "type": "string",
@@ -6138,10 +6677,13 @@
           "balance",
           "has_conflict",
           "overbooking_forced",
+          "quote_expires_at",
           "created_at",
           "updated_at",
           "venue_notes",
           "notes",
+          "zone",
+          "logistics_edited",
           "subtotal",
           "discount_total",
           "deposit_percent",
@@ -6286,6 +6828,18 @@
               }
             ],
             "title": "Lines"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Id"
           }
         },
         "additionalProperties": false,
@@ -6379,6 +6933,18 @@
             "type": "boolean",
             "title": "Overbooking Forced"
           },
+          "quote_expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Expires At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6410,6 +6976,7 @@
           "balance",
           "has_conflict",
           "overbooking_forced",
+          "quote_expires_at",
           "created_at",
           "updated_at"
         ],
@@ -6552,6 +7119,18 @@
               }
             ],
             "title": "Deposit Amount"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Id"
           },
           "force": {
             "type": "boolean",
@@ -8988,7 +9567,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["item", "pack", "custom"]
+                "enum": ["item", "pack", "custom", "logistics", "logistics_surcharge"]
               },
               {
                 "type": "null"
@@ -9057,7 +9636,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "LineIn",
-        "description": "Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian\ncantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`."
+        "description": "Con `id`: una línea existente (conserva su precio congelado y la copia del pack; cambian\ncantidad, descripción y, si es libre, el precio). Sin `id`: nueva, de tipo `kind`.\n\nLogística (`logistics`, `logistics_surcharge`): la genera el servicio. Con `id` se respeta\n(precio y descripción, solo MANAGE; la cantidad no cambia); sin `id` se ignora; si no viene,\nse conserva."
       },
       "LineOut": {
         "properties": {
@@ -9072,7 +9651,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["item", "pack", "custom"],
+            "enum": ["item", "pack", "custom", "logistics", "logistics_surcharge"],
             "title": "Kind"
           },
           "item": {
@@ -9122,6 +9701,22 @@
             ],
             "title": "Catalog Price"
           },
+          "logistics_concept": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["transport_out", "transport_back", "setup", "teardown"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logistics Concept"
+          },
+          "edited": {
+            "type": "boolean",
+            "title": "Edited"
+          },
           "components": {
             "items": {
               "$ref": "#/components/schemas/LineComponentOut"
@@ -9149,6 +9744,8 @@
           "unit_price",
           "line_total",
           "catalog_price",
+          "logistics_concept",
+          "edited",
           "components",
           "availability"
         ],
@@ -10286,10 +10883,30 @@
           "next_code": {
             "type": "string",
             "title": "Next Code"
+          },
+          "quote_validity_days": {
+            "type": "integer",
+            "title": "Quote Validity Days"
+          },
+          "setup_duration_minutes": {
+            "type": "integer",
+            "title": "Setup Duration Minutes"
+          },
+          "teardown_duration_minutes": {
+            "type": "integer",
+            "title": "Teardown Duration Minutes"
           }
         },
         "type": "object",
-        "required": ["deposit_percent", "retain_deposit_on_cancel", "next_number", "next_code"],
+        "required": [
+          "deposit_percent",
+          "retain_deposit_on_cancel",
+          "next_number",
+          "next_code",
+          "quote_validity_days",
+          "setup_duration_minutes",
+          "teardown_duration_minutes"
+        ],
         "title": "SettingsOut"
       },
       "SettingsPatchIn": {
@@ -10318,11 +10935,283 @@
               }
             ],
             "title": "Retain Deposit On Cancel"
+          },
+          "quote_validity_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 60.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Validity Days"
+          },
+          "setup_duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Duration Minutes"
+          },
+          "teardown_duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teardown Duration Minutes"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "SettingsPatchIn"
+      },
+      "SurchargeIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "start_time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Start Time",
+            "description": "Hora local del negocio (HH:MM)",
+            "examples": ["19:00"]
+          },
+          "end_time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "End Time",
+            "description": "Hora local del negocio (HH:MM)",
+            "examples": ["19:00"]
+          },
+          "transport_out_extra": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Transport Out Extra",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "transport_back_extra": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Transport Back Extra",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "setup_extra": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Setup Extra",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "teardown_extra": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Teardown Extra",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["name", "start_time", "end_time"],
+        "title": "SurchargeIn",
+        "description": "Franja `[start_time, end_time)` en hora local; si start > end cruza la medianoche."
+      },
+      "SurchargeOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "start_time": {
+            "type": "string",
+            "title": "Start Time"
+          },
+          "end_time": {
+            "type": "string",
+            "title": "End Time"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "transport_out_extra": {
+            "type": "string",
+            "title": "Transport Out Extra"
+          },
+          "transport_back_extra": {
+            "type": "string",
+            "title": "Transport Back Extra"
+          },
+          "setup_extra": {
+            "type": "string",
+            "title": "Setup Extra"
+          },
+          "teardown_extra": {
+            "type": "string",
+            "title": "Teardown Extra"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "start_time",
+          "end_time",
+          "active",
+          "transport_out_extra",
+          "transport_back_extra",
+          "setup_extra",
+          "teardown_extra"
+        ],
+        "title": "SurchargeOut"
+      },
+      "SurchargePatchIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "description": "Hora local del negocio (HH:MM)",
+                "examples": ["19:00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "description": "Hora local del negocio (HH:MM)",
+                "examples": ["19:00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "transport_out_extra": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport Out Extra"
+          },
+          "transport_back_extra": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport Back Extra"
+          },
+          "setup_extra": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Extra"
+          },
+          "teardown_extra": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teardown Extra"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SurchargePatchIn"
       },
       "TagGroups": {
         "properties": {
@@ -11107,6 +11996,233 @@
         "required": ["code", "message", "params"],
         "title": "WarningOut",
         "description": "Aviso (la operación se hizo igual). `message` en el idioma del request."
+      },
+      "ZoneIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "transport_out_price": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Transport Out Price",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "transport_back_price": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Transport Back Price",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "setup_price": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Setup Price",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "teardown_price": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Teardown Price",
+            "description": "Monto decimal como string",
+            "default": "0",
+            "examples": ["25.00"]
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active",
+            "default": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["name"],
+        "title": "ZoneIn"
+      },
+      "ZoneOrderIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["ids"],
+        "title": "ZoneOrderIn"
+      },
+      "ZoneOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "sort_order": {
+            "type": "integer",
+            "title": "Sort Order"
+          },
+          "transport_out_price": {
+            "type": "string",
+            "title": "Transport Out Price"
+          },
+          "transport_back_price": {
+            "type": "string",
+            "title": "Transport Back Price"
+          },
+          "setup_price": {
+            "type": "string",
+            "title": "Setup Price"
+          },
+          "teardown_price": {
+            "type": "string",
+            "title": "Teardown Price"
+          },
+          "in_use": {
+            "type": "boolean",
+            "title": "In Use"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "active",
+          "sort_order",
+          "transport_out_price",
+          "transport_back_price",
+          "setup_price",
+          "teardown_price",
+          "in_use"
+        ],
+        "title": "ZoneOut"
+      },
+      "ZonePatchIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "transport_out_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport Out Price"
+          },
+          "transport_back_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transport Back Price"
+          },
+          "setup_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Price"
+          },
+          "teardown_price": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+                "description": "Monto decimal como string",
+                "examples": ["25.00"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teardown Price"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ZonePatchIn"
+      },
+      "ZoneRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "active"],
+        "title": "ZoneRef"
       }
     }
   }
