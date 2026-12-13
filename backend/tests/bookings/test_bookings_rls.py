@@ -4,29 +4,30 @@ import importlib.util
 
 import psycopg
 import pytest
-from app.modules.bookings import service
+from app.modules.bookings import logistics, service
 from bookings_helpers import Api, admin, app_rw, custom, item, pack, set_ctx, world  # noqa: F401
 from conftest import BACKEND
 
-MIGRATION = BACKEND / "migrations" / "versions" / "0007_bookings.py"
+VERSIONS = BACKEND / "migrations" / "versions"
 
 
-def _migration():
-    spec = importlib.util.spec_from_file_location("m0007", MIGRATION)
+def _migration(name: str = "0007_bookings"):
+    spec = importlib.util.spec_from_file_location(f"m{name}", VERSIONS / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
 
 
 def test_listas_de_la_migracion_coinciden_con_el_servicio():
-    m = _migration()
+    m, m8 = _migration(), _migration("0008_bookings_logistics")
     assert m.BOOKING_STATUSES == service.BOOKING_STATUSES
-    assert m.LINE_KINDS == service.LINE_KINDS
+    assert m8.LINE_KINDS == service.LINE_KINDS  # 0008 sumó los de logística
+    assert m8.LOGISTICS_CONCEPTS == logistics.CONCEPTS
     assert m.PAYMENT_KINDS == service.PAYMENT_KINDS
     assert m.PAYMENT_METHODS == service.PAYMENT_METHODS
 
 
-TABLES = _migration().TABLES
+TABLES = _migration().TABLES + _migration("0008_bookings_logistics").TABLES
 
 
 async def _reservas(w, slug: str, sufijo: str) -> None:
@@ -38,6 +39,10 @@ async def _reservas(w, slug: str, sufijo: str) -> None:
     b = await api.booking([item(it["id"]), pack(pk["id"]), custom("Flete", "5.00")], title=f"Reserva {sufijo}")
     await api.post(f"/bookings/{b['id']}/payments", {"kind": "deposit", "amount": "5.00", "method": "cash"})
     await api.get("/bookings/settings")
+    zone = await api.post("/booking-zones", {"name": f"Zona {sufijo}", "transport_out_price": "10"})
+    await api.post("/booking-surcharges", {"name": f"Noche {sufijo}", "start_time": "19:00", "end_time": "00:00",
+                                           "setup_extra": "5"})
+    await api.patch(f"/bookings/{b['id']}", {"zone_id": zone["id"]})
 
 
 @pytest.fixture()
@@ -89,6 +94,7 @@ CROSS_TENANT = [
     ("componente con elemento de B",
      ("INSERT INTO bookings.booking_line_components (tenant_id, line_id, item_id, quantity)"
       " VALUES (%(a)s, %(line_a)s, %(item_b)s, 1)")),
+    ("reserva con zona de B", "UPDATE bookings.bookings SET zone_id = %(zone_b)s WHERE tenant_id = %(a)s"),
     ("pago de una reserva de B",
      ("INSERT INTO bookings.payments (tenant_id, booking_id, kind, amount, paid_on, method)"
       " VALUES (%(a)s, %(booking_b)s, 'deposit', 1, current_date, 'cash')")),
@@ -104,6 +110,7 @@ async def test_fk_compuesta_impide_referenciar_otro_negocio(dos_negocios, desc, 
             "a": a, "customer_b": _one(c, "bookings.customers", b), "booking_a": _one(c, "bookings.bookings", a),
             "booking_b": _one(c, "bookings.bookings", b), "item_a": _one(c, "catalog.items", a),
             "item_b": _one(c, "catalog.items", b), "pack_b": _one(c, "catalog.packs", b),
+            "zone_b": _one(c, "bookings.booking_zones", b),
             "line_a": _one(c, "bookings.booking_lines", a, where="kind = 'pack'"),
             "line_b": _one(c, "bookings.booking_lines", b, where="kind = 'pack'"),
         }
@@ -171,6 +178,15 @@ async def test_checks_de_la_base(dos_negocios):
         "UPDATE bookings.payments SET method = 'bitcoin'",
         "UPDATE bookings.settings SET deposit_percent = -1",
         "UPDATE bookings.customers SET name = ' '",
+        "UPDATE bookings.booking_zones SET setup_price = -1",
+        "UPDATE bookings.booking_zones SET name = ''",
+        "UPDATE bookings.booking_time_surcharges SET end_time = start_time",
+        "UPDATE bookings.booking_time_surcharges SET teardown_extra = -1",
+        "UPDATE bookings.settings SET quote_validity_days = 0",
+        "UPDATE bookings.settings SET setup_duration_minutes = -1",
+        "UPDATE bookings.booking_lines SET kind = 'logistics' WHERE kind = 'custom'",  # sin concepto
+        "UPDATE bookings.booking_lines SET logistics_concept = 'setup' WHERE kind = 'custom'",
+        "UPDATE bookings.booking_lines SET logistics_concept = 'flete' WHERE kind = 'logistics'",
     ):
         with admin(w.pg) as c, pytest.raises(psycopg.errors.CheckViolation):
             c.execute(sql + " WHERE tenant_id = %(a)s" if "WHERE" not in sql else sql + " AND tenant_id = %(a)s",
