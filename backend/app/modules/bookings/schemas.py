@@ -249,6 +249,22 @@ class PaymentIn(_In):
     note: Text500 | None = None
 
 
+class DepositIn(_In):
+    """Registrar seña y confirmar: los datos del pago (el tipo es siempre seña)."""
+
+    amount: Money
+    paid_on: date | None = None
+    method: PaymentMethod
+    note: Text500 | None = None
+    force: bool = False  # confirmar sin stock (MANAGE)
+
+
+class QuoteLinkOut(BaseModel):
+    active: bool
+    url: str | None  # {PUBLIC_BASE_URL}/q/{token}
+    created_at: datetime | None
+
+
 class PaymentOut(BaseModel):
     id: UUID
     kind: PaymentKind
@@ -279,6 +295,8 @@ class BookingOut(BaseModel):
     has_conflict: bool  # algún elemento no alcanza (solo borrador, cotizada y confirmada)
     overbooking_forced: bool
     quote_expires_at: datetime | None  # al cotizar: fin del día de hoy + quote_validity_days
+    quote_version: int  # sube con cada cambio que ve el cliente mientras está cotizada (0: nunca se cotizó)
+    accepted_at: datetime | None  # aceptación vigente del cliente (null si no aceptó o si la anuló un cambio)
     created_at: datetime
     updated_at: datetime
 
@@ -294,6 +312,12 @@ class ZoneRef(BaseModel):
     id: UUID
     name: str
     active: bool
+
+
+class AcceptanceOut(BaseModel):
+    customer_name: str
+    accepted_at: datetime
+    quote_version: int
 
 
 class BookingDetail(BookingOut):
@@ -312,6 +336,9 @@ class BookingDetail(BookingOut):
     cancelled_at: datetime | None
     cancel_reason: str | None
     deposit_retained: bool | None
+    quote_issued_at: datetime | None  # cuándo salió la versión actual de la cotización
+    quote_link_active: bool
+    last_acceptance: AcceptanceOut | None  # la última; anulada si `accepted_at` es null
     lines: list[LineOut]
     payments: list[PaymentOut]
     warnings: list[WarningOut]
@@ -387,6 +414,7 @@ class CalendarOut(BaseModel):
 
 
 ValidityDays = Annotated[int, Field(ge=1, le=60)]
+TermsText = Annotated[str, Field(max_length=10_000)]
 Minutes = Annotated[int, Field(ge=0, le=1440)]
 
 
@@ -398,6 +426,8 @@ class SettingsOut(BaseModel):
     quote_validity_days: int
     setup_duration_minutes: int  # el montaje empieza esto antes del evento (propuesta de la pantalla)
     teardown_duration_minutes: int  # el retiro termina esto después del evento
+    quote_terms: str | None  # null = el texto por defecto en el idioma del negocio
+    contact_phone: str | None  # WhatsApp del negocio en la cotización pública
 
 
 class SettingsPatchIn(_Patch):
@@ -410,6 +440,25 @@ class SettingsPatchIn(_Patch):
     quote_validity_days: ValidityDays | None = None
     setup_duration_minutes: Minutes | None = None
     teardown_duration_minutes: Minutes | None = None
+    quote_terms: TermsText | None = None  # "" o null = volver al texto por defecto
+    contact_phone: Phone | None = None
+
+
+class QuoteTermsIn(_In):
+    text: TermsText | None = None  # null o vacío = el texto por defecto
+
+
+class TermsBlock(BaseModel):
+    type: Literal["heading", "paragraph", "list"]
+    text: str | None = None
+    items: list[str] | None = None
+
+
+class QuoteTermsOut(BaseModel):
+    text: str  # el texto (con variables)
+    rendered: str  # con valores de ejemplo
+    blocks: list[TermsBlock]  # `rendered` en bloques, como se muestra
+    variables: list[str]
 
 
 # -------------------------------------------------------- zonas y recargos horarios

@@ -1165,6 +1165,11 @@ async def pack_snapshots(
     return {p.id: PackSnapshot(p.id, p.code, p.name, p.status, p.price, tuple(comps[p.id])) for p in packs}
 
 
+async def cover_keys(s: AsyncSession, tenant_id: UUID, kind: Literal["item", "pack"], ids: Iterable[UUID]) -> dict[UUID, str]:
+    """Clave en el bucket de la miniatura de portada de cada elemento o pack que tiene foto."""
+    return await imagesvc.cover_keys(s, tenant_id, kind, list(set(ids)))
+
+
 async def ids_by_code(s: AsyncSession, tenant_id: UUID, kind: Literal["item", "pack"], codes: Iterable[str]) -> dict[str, UUID]:
     """Código → id de los elementos o packs que existen (los códigos no distinguen mayúsculas)."""
     model = Item if kind == "item" else Pack
@@ -1185,10 +1190,45 @@ async def item_ids_in_category(s: AsyncSession, tenant_id: UUID, category_id: UU
 
 
 __all__ = [
-    "BULK_MAX", "ITEM_SORTS", "ITEM_STATUSES", "RELATION_KINDS", "UNIT_STATUSES", "ItemFilters", "ItemSnapshot",
-    "PackSnapshot", "add_relation", "after_lock", "bulk_update_items", "create_category", "create_item", "create_pack",
-    "create_unit", "delete_category", "delete_tag", "delete_unit", "descendant_ids", "get_item", "get_pack",
-    "item_ids_in_category", "item_snapshots", "list_categories", "list_items", "list_packs", "list_tags", "list_units",
-    "merge_tag", "money", "pack_snapshots", "parse_money", "remove_relation", "rename_tag", "set_item_status",
-    "set_pack_status", "update_category", "update_item", "update_pack", "update_unit"
+    "BULK_MAX",
+    "ITEM_SORTS",
+    "ITEM_STATUSES",
+    "RELATION_KINDS",
+    "UNIT_STATUSES",
+    "ItemFilters",
+    "ItemSnapshot",
+    "PackSnapshot",
+    "add_relation",
+    "after_lock",
+    "bulk_update_items",
+    "cover_keys",
+    "create_category",
+    "create_item",
+    "create_pack",
+    "create_unit",
+    "delete_category",
+    "delete_tag",
+    "delete_unit",
+    "descendant_ids",
+    "get_item",
+    "get_pack",
+    "item_ids_in_category",
+    "item_snapshots",
+    "list_categories",
+    "list_items",
+    "list_packs",
+    "list_tags",
+    "list_units",
+    "merge_tag",
+    "money",
+    "pack_snapshots",
+    "parse_money",
+    "remove_relation",
+    "rename_tag",
+    "set_item_status",
+    "set_pack_status",
+    "update_category",
+    "update_item",
+    "update_pack",
+    "update_unit"
 ]

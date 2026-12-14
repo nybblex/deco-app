@@ -29,12 +29,15 @@ from app.core.errors import DomainError
 from app.modules.bookings import availability as av
 from app.modules.bookings import customers as cust
 from app.modules.bookings import logistics as lg
+from app.modules.bookings import terms as qt
 from app.modules.bookings.models import (
+    Acceptance,
     Booking,
     BookingLine,
     Customer,
     LineComponent,
     Payment,
+    QuoteLink,
     Settings,
     Zone,
 )
@@ -48,6 +51,11 @@ LINE_KINDS = ("item", "pack", "custom", "logistics", "logistics_surcharge")  # =
 LOGISTICS_KINDS = frozenset({"logistics", "logistics_surcharge"})
 FREE_KINDS = frozenset({"custom"}) | LOGISTICS_KINDS  # sin elemento ni pack
 RECALC_STATUSES = ("draft", "quoted")  # la logística se regenera; en las demás queda congelada
+# Lo que ve el cliente en la cotización: si cambia mientras está cotizada, sube la versión.
+CLIENT_VISIBLE = frozenset({
+    "setup_start", "event_start", "event_end", "pickup_end", "zone_id", "customer_id", "title", "venue_address",
+    "deposit_percent", "deposit_amount", "lines",
+})
 PAYMENT_KINDS = ("deposit", "balance", "other", "refund")
 PAYMENT_METHODS = ("transfer", "cash", "card", "other")
 
@@ -171,6 +179,7 @@ def _settings_payload(st: Settings) -> dict[str, Any]:
         "next_number": st.next_number, "next_code": booking_code(st.next_number),
         "quote_validity_days": st.quote_validity_days, "setup_duration_minutes": st.setup_duration_minutes,
         "teardown_duration_minutes": st.teardown_duration_minutes,
+        "quote_terms": st.quote_terms, "contact_phone": st.contact_phone,
     }
 
 
@@ -201,6 +210,22 @@ async def update_settings(ctx: TenantContext, changes: dict[str, Any]) -> dict[s
             if changes.get(key) is not None and changes[key] != getattr(st, key):
                 changed[key] = {"from": getattr(st, key), "to": changes[key]}
                 setattr(st, key, changes[key])
+        if "contact_phone" in changes:
+            phone = cust.normalize_phone(changes["contact_phone"], ctx.tenant.country)
+            if phone != st.contact_phone:
+                changed["contact_phone"] = {"from": st.contact_phone, "to": phone}
+                st.contact_phone = phone
+        if "quote_terms" in changes:
+            text = qt.clean(changes["quote_terms"])
+            if text != st.quote_terms:
+                st.quote_terms = text
+                # Las condiciones las ve el cliente: las cotizaciones abiertas pasan a otra versión.
+                bumped = (await s.execute(
+                    update(Booking).where(Booking.tenant_id == ctx.tenant.id, Booking.status == "quoted")
+                    .values(quote_version=Booking.quote_version + 1, quote_issued_at=func.now(), accepted_at=None)
+                    .returning(Booking.id)
+                )).all()
+                changed["quote_terms"] = {"default": text is None, "quotes_updated": len(bumped)}
         await s.flush()
         await s.refresh(st)
         if changed:
@@ -299,6 +324,7 @@ def _summary(b: Booking, c: Customer, m: Money, has_conflict: bool, currency: st
         "total": money(b.total), "deposit_amount": money(b.deposit_amount), "paid_total": money(m.paid),
         "balance": money(b.total - m.paid), "has_conflict": has_conflict, "overbooking_forced": b.overbooking_forced,
         "quote_expires_at": _iso(b.quote_expires_at, tz),
+        "quote_version": b.quote_version, "accepted_at": _iso(b.accepted_at, tz),
         "created_at": _iso(b.created_at, tz), "updated_at": _iso(b.updated_at, tz),
     }
 
@@ -328,6 +354,13 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
     )).all()
     m = (await _payments_totals(s, tid, [b.id]))[b.id]
     zone = await s.scalar(select(Zone).where(Zone.tenant_id == tid, Zone.id == b.zone_id)) if b.zone_id else None
+    link = await s.scalar(select(QuoteLink.id).where(
+        QuoteLink.tenant_id == tid, QuoteLink.booking_id == b.id, QuoteLink.revoked_at.is_(None),
+    ))
+    acceptance = await s.scalar(
+        select(Acceptance).where(Acceptance.tenant_id == tid, Acceptance.booking_id == b.id)
+        .order_by(Acceptance.accepted_at.desc()).limit(1)
+    )
 
     # Disponibilidad: lo que necesita la reserva contra lo que dejan las otras confirmadas.
     needs = (await av.booking_needs(s, tid, [b.id]))[b.id]
@@ -385,6 +418,14 @@ async def _detail(s: AsyncSession, ctx: TenantContext, booking_id: UUID, warning
         "confirmed_at": _iso(b.confirmed_at, tz), "completed_at": _iso(b.completed_at, tz),
         "cancelled_at": _iso(b.cancelled_at, tz), "cancel_reason": b.cancel_reason,
         "deposit_retained": b.deposit_retained,
+        "quote_issued_at": _iso(b.quote_issued_at, tz),
+        "quote_link_active": link is not None,
+        # La última aceptación del cliente (vigente si `accepted_at` no es null; si no, la anuló
+        # un cambio posterior).
+        "last_acceptance": {
+            "customer_name": acceptance.customer_name, "accepted_at": _iso(acceptance.accepted_at, tz),
+            "quote_version": acceptance.quote_version,
+        } if acceptance else None,
         "lines": [line_out(line) for line in lines],
         "payments": [_payment_payload(p, tz) for p in payments],
         "warnings": warnings.items,
@@ -414,6 +455,7 @@ class BookingFilters:
     customer_id: UUID | None = None
     q: str | None = None
     conflict: bool | None = None
+    awaiting_deposit: bool = False  # cotizadas que el cliente aceptó (falta registrar la seña)
     sort: str = "-number"
 
 
@@ -439,6 +481,8 @@ async def list_bookings(ctx: TenantContext, f: BookingFilters, limit: int, offse
         conds.append(Booking.setup_start < f.end)
     if f.customer_id is not None:
         conds.append(Booking.customer_id == f.customer_id)
+    if f.awaiting_deposit:
+        conds += [Booking.status == "quoted", Booking.accepted_at.is_not(None)]
     if f.q and f.q.strip():
         p = like_pattern(f.q)
         options = [
@@ -722,6 +766,7 @@ async def replace_lines(
         if confirmed and changed:
             await _revalidate_stock(s, ctx, b, force)
         if changed:
+            quote_changed(b, warnings)
             await s.execute(update(Booking).where(Booking.id == b.id, Booking.tenant_id == tid)
                             .values(updated_at=func.now()))
             s.add(ctx.audit("bookings.updated", "booking", str(b.id), {
@@ -782,6 +827,7 @@ async def recalculate_logistics(ctx: TenantContext, booking_id: UUID) -> dict[st
             raise DomainError("bookings.logistics_frozen", {"status": b.status}, status_code=409)
         if await _regenerate_logistics(s, ctx.tenant, b, warnings):
             await _recompute_totals(s, tid, b)
+            quote_changed(b, warnings)
             await s.execute(update(Booking).where(Booking.id == b.id, Booking.tenant_id == tid)
                             .values(updated_at=func.now()))
             s.add(ctx.audit("bookings.logistics_recalculated", "booking", str(b.id), {
@@ -794,6 +840,18 @@ async def recalculate_logistics(ctx: TenantContext, booking_id: UUID) -> dict[st
 def quote_expiry(now: datetime, tz: ZoneInfo, days: int) -> datetime:
     """Fin del día (23:59:59 en la hora del negocio) de hoy + `days`."""
     return datetime.combine(now.astimezone(tz).date() + timedelta(days=days), time(23, 59, 59), tz)
+
+
+def quote_changed(b: Booking, warnings: Warnings, now: datetime | None = None) -> None:
+    """Cambió algo que ve el cliente: si está cotizada, sube la versión (y la fecha de emisión) y
+    la aceptación vigente queda anulada (la fila histórica queda)."""
+    if b.status != "quoted":
+        return
+    b.quote_version += 1
+    b.quote_issued_at = now or datetime.now(UTC)
+    if b.accepted_at is not None:
+        b.accepted_at = None
+        warnings.add("bookings.warning.acceptance_invalidated")
 
 
 # ---------------------------------------------------------------- alta y edición
@@ -891,6 +949,8 @@ async def update_booking(ctx: TenantContext, booking_id: UUID, changes: dict[str
             setattr(b, k, dates[k])
         changed += dates_changed
         if "zone_id" in changes and changes["zone_id"] != b.zone_id:
+            if b.status not in RECALC_STATUSES:  # su logística está congelada
+                raise DomainError("bookings.zone_frozen", {"status": b.status}, status_code=409)
             zone = await lg.zone_for_booking(s, tid, changes["zone_id"], b.zone_id)
             b.zone_id = zone.id if zone else None
             changed.append("zone_id")
@@ -913,6 +973,8 @@ async def update_booking(ctx: TenantContext, booking_id: UUID, changes: dict[str
         _check_manual_deposit(b)
         if dates_changed and b.status == "confirmed":
             await _revalidate_stock(s, ctx, b, force)
+        if CLIENT_VISIBLE & set(changed):
+            quote_changed(b, warnings)
         await s.flush()
         if changed:
             s.add(ctx.audit("bookings.updated", "booking", str(b.id), {"number": b.number, "fields": changed}))
@@ -928,51 +990,64 @@ async def transition(
 ) -> dict[str, Any]:
     if force:
         _require_manage(ctx)
-    tid = ctx.tenant.id
-    now = now or datetime.now(UTC)
+    warnings = Warnings()
     async with ctx.session() as s:
-        b = await _booking(s, tid, booking_id, lock=True)
-        frm = b.status
-        if to not in TRANSITIONS[frm]:
-            raise DomainError("bookings.invalid_transition", {"from": frm, "to": to}, status_code=409)
-        data: dict[str, Any] = {"number": b.number, "from": frm, "to": to}
-        # Antes de tocar la reserva (la consulta haría autoflush de un estado intermedio).
-        validity = (await _settings(s, tid)).quote_validity_days if to == "quoted" else 0
-        if to == "confirmed" or (to == "quoted" and frm == "draft"):
-            has_lines = await s.scalar(select(func.count()).select_from(BookingLine).where(
-                BookingLine.tenant_id == tid, BookingLine.booking_id == b.id,
-            ))
-            if not has_lines:
-                raise DomainError("bookings.no_lines", status_code=409)
-        if to == "confirmed":
-            await _lock_booking_items(s, tid, b)
-            short = await _revalidate_stock(s, ctx, b, force, transition=True)
-            b.confirmed_at = now
-            if short:
-                data["overbooking_forced"] = True
-        elif frm == "confirmed" and to == "quoted":  # libera el stock
-            b.confirmed_at, b.overbooking_forced = None, False
-        elif to == "completed":
-            if now < b.event_end:
-                raise DomainError("bookings.not_finished", status_code=409)
-            b.completed_at = now
-        elif to == "cancelled":
-            if frm == "confirmed":
-                _require_manage(ctx)
-            reason = _opt_text(cancel_reason)
-            if reason is None:
-                raise DomainError("bookings.cancel_reason_required")
-            if deposit_retained is None:
-                deposit_retained = (await _settings(s, tid)).retain_deposit_on_cancel
-            b.cancelled_at, b.cancel_reason, b.deposit_retained = now, reason, deposit_retained
-            data.update(reason=reason, deposit_retained=deposit_retained)
-        if to == "quoted":  # desde borrador o al volver de confirmada: vence de nuevo
-            b.quote_expires_at = quote_expiry(now, tenant_tz(ctx), validity)
-            data["quote_expires_at"] = b.quote_expires_at.isoformat()
-        b.status = to
-        await s.flush()
-        s.add(ctx.audit("bookings.status_changed", "booking", str(b.id), data))
-        return await _detail(s, ctx, b.id)
+        b = await _booking(s, ctx.tenant.id, booking_id, lock=True)
+        await apply_transition(
+            s, ctx, b, to, force=force, cancel_reason=cancel_reason, deposit_retained=deposit_retained,
+            now=now or datetime.now(UTC), warnings=warnings,
+        )
+        return await _detail(s, ctx, b.id, warnings)
+
+
+async def apply_transition(
+    s: AsyncSession, ctx: TenantContext, b: Booking, to: str, *, force: bool, now: datetime, warnings: Warnings,
+    cancel_reason: str | None = None, deposit_retained: bool | None = None,
+) -> None:
+    """La transición dentro de una transacción abierta, con la reserva ya bloqueada."""
+    tid = ctx.tenant.id
+    frm = b.status
+    if to not in TRANSITIONS[frm]:
+        raise DomainError("bookings.invalid_transition", {"from": frm, "to": to}, status_code=409)
+    data: dict[str, Any] = {"number": b.number, "from": frm, "to": to}
+    # Antes de tocar la reserva (la consulta haría autoflush de un estado intermedio).
+    validity = (await _settings(s, tid)).quote_validity_days if to == "quoted" else 0
+    if to == "confirmed" or (to == "quoted" and frm == "draft"):
+        has_lines = await s.scalar(select(func.count()).select_from(BookingLine).where(
+            BookingLine.tenant_id == tid, BookingLine.booking_id == b.id,
+        ))
+        if not has_lines:
+            raise DomainError("bookings.no_lines", status_code=409)
+    if to == "confirmed":
+        await _lock_booking_items(s, tid, b)
+        short = await _revalidate_stock(s, ctx, b, force, transition=True)
+        b.confirmed_at = now
+        if short:
+            data["overbooking_forced"] = True
+    elif frm == "confirmed" and to == "quoted":  # libera el stock
+        b.confirmed_at, b.overbooking_forced = None, False
+    elif to == "completed":
+        if now < b.event_end:
+            raise DomainError("bookings.not_finished", status_code=409)
+        b.completed_at = now
+    elif to == "cancelled":
+        if frm == "confirmed":
+            _require_manage(ctx)
+        reason = _opt_text(cancel_reason)
+        if reason is None:
+            raise DomainError("bookings.cancel_reason_required")
+        if deposit_retained is None:
+            deposit_retained = (await _settings(s, tid)).retain_deposit_on_cancel
+        b.cancelled_at, b.cancel_reason, b.deposit_retained = now, reason, deposit_retained
+        data.update(reason=reason, deposit_retained=deposit_retained)
+    b.status = to
+    if to == "quoted":  # desde borrador o al volver de confirmada: vence de nuevo y es otra versión
+        b.quote_expires_at = quote_expiry(now, tenant_tz(ctx), validity)
+        data["quote_expires_at"] = b.quote_expires_at.isoformat()
+        quote_changed(b, warnings, now)
+        data["quote_version"] = b.quote_version
+    await s.flush()
+    s.add(ctx.audit("bookings.status_changed", "booking", str(b.id), data))
 
 
 async def autocomplete(now: datetime | None = None) -> int:
@@ -1004,23 +1079,28 @@ async def autocomplete(now: datetime | None = None) -> int:
 
 async def add_payment(ctx: TenantContext, booking_id: UUID, data: dict[str, Any]) -> dict[str, Any]:
     """En cualquier estado (también completada o cancelada: se sigue cobrando o devolviendo)."""
-    tid, tz = ctx.tenant.id, tenant_tz(ctx)
     async with ctx.session() as s:
-        b = await _booking(s, tid, booking_id, lock=True)
-        amount = parse_money(data["amount"])
-        if amount <= 0:
-            raise DomainError("bookings.payment_amount_invalid")
-        p = Payment(
-            tenant_id=tid, booking_id=b.id, kind=data["kind"], amount=amount,
-            paid_on=data.get("paid_on") or datetime.now(tz).date(), method=data["method"],
-            note=_opt_text(data.get("note")), created_by=ctx.user.id,
-        )
-        s.add(p)
-        await s.flush()
-        s.add(ctx.audit("bookings.payment_added", "booking", str(b.id), {
-            "number": b.number, "payment_id": str(p.id), "kind": p.kind, "amount": money(amount), "method": p.method,
-        }))
+        b = await _booking(s, ctx.tenant.id, booking_id, lock=True)
+        await insert_payment(s, ctx, b, data)
         return await _detail(s, ctx, b.id)
+
+
+async def insert_payment(s: AsyncSession, ctx: TenantContext, b: Booking, data: dict[str, Any]) -> Payment:
+    """El pago dentro de una transacción abierta, con la reserva ya bloqueada."""
+    amount = parse_money(data["amount"])
+    if amount <= 0:
+        raise DomainError("bookings.payment_amount_invalid")
+    p = Payment(
+        tenant_id=ctx.tenant.id, booking_id=b.id, kind=data["kind"], amount=amount,
+        paid_on=data.get("paid_on") or datetime.now(tenant_tz(ctx)).date(), method=data["method"],
+        note=_opt_text(data.get("note")), created_by=ctx.user.id,
+    )
+    s.add(p)
+    await s.flush()
+    s.add(ctx.audit("bookings.payment_added", "booking", str(b.id), {
+        "number": b.number, "payment_id": str(p.id), "kind": p.kind, "amount": money(amount), "method": p.method,
+    }))
+    return p
 
 
 async def delete_payment(ctx: TenantContext, booking_id: UUID, payment_id: UUID) -> None:
@@ -1140,6 +1220,7 @@ __all__ = [
     "BookingFilters",
     "add_payment",
     "after_lock",
+    "apply_transition",
     "autocomplete",
     "availability",
     "booking_code",
@@ -1152,10 +1233,12 @@ __all__ = [
     "get_booking",
     "get_customer",
     "get_settings",
+    "insert_payment",
     "list_bookings",
     "list_customers",
     "normalize_phone",
     "parse_bound",
+    "quote_changed",
     "quote_expiry",
     "recalculate_logistics",
     "replace_lines",

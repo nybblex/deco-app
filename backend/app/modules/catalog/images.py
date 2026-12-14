@@ -168,6 +168,20 @@ async def covers(s: AsyncSession, tenant_id: UUID, kind: str, owner_ids: list[UU
     return out
 
 
+async def cover_keys(s: AsyncSession, tenant_id: UUID, kind: str, owner_ids: list[UUID]) -> dict[UUID, str]:
+    """Clave en el bucket de la variante `thumb` de la portada de cada dueño que tiene una (para
+    quien necesita los bytes y no una URL firmada: la cotización pública y su PDF)."""
+    if not owner_ids:
+        return {}
+    col = _owner_col(kind)
+    rows = (await s.scalars(
+        select(Image).ext(distinct_on(col))
+        .where(Image.tenant_id == tenant_id, col.in_(owner_ids), Image.status == "ready")
+        .order_by(col, Image.position, Image.created_at)
+    )).all()
+    return {getattr(img, f"{kind}_id"): img.variants["thumb"]["key"] for img in rows if img.variants.get("thumb")}
+
+
 async def ready_images(s: AsyncSession, tenant_id: UUID, kind: str, owner_id: UUID, signer: Signer) -> list[dict]:
     """Las `ready` en orden; la primera es la portada."""
     rows = [img for img in (await s.scalars(_ordered(kind, tenant_id, [owner_id]))).all() if img.status == "ready"]

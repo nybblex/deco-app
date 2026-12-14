@@ -112,6 +112,10 @@ uv run pytest
 Sin Docker: `TEST_PG_ADMIN_URL=postgresql://postgres@host:port/postgres` contra un servidor
 descartable (ver `tests/conftest.py`).
 
+El PDF de la cotización usa WeasyPrint, que necesita pango del sistema (la imagen y el CI lo
+instalan). En macOS: `brew install pango` y, para que Python encuentre las librerías de Homebrew,
+`export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib` antes de `uv run pytest`.
+
 ## Stack local
 
 Desde la raíz del repo; mismo camino que producción (`init.sql` → `alembic upgrade head` → api):

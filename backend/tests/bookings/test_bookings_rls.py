@@ -27,7 +27,9 @@ def test_listas_de_la_migracion_coinciden_con_el_servicio():
     assert m.PAYMENT_METHODS == service.PAYMENT_METHODS
 
 
-TABLES = _migration().TABLES + _migration("0008_bookings_logistics").TABLES
+TABLES = (
+    _migration().TABLES + _migration("0008_bookings_logistics").TABLES + _migration("0009_bookings_quote_link").TABLES
+)
 
 
 async def _reservas(w, slug: str, sufijo: str) -> None:
@@ -43,6 +45,14 @@ async def _reservas(w, slug: str, sufijo: str) -> None:
     await api.post("/booking-surcharges", {"name": f"Noche {sufijo}", "start_time": "19:00", "end_time": "00:00",
                                            "setup_extra": "5"})
     await api.patch(f"/bookings/{b['id']}", {"zone_id": zone["id"]})
+    # Cotizada, con link y aceptada por el cliente (desde la página pública, sin sesión)
+    await api.to(b["id"], "quoted")
+    link = await api.post(f"/bookings/{b['id']}/quote-link", expect=200)
+    token = link["url"].rsplit("/", 1)[1]
+    version = (await api.get(f"/bookings/{b['id']}"))["quote_version"]
+    r = await api.client.post(f"/q/{token}/accept", data={"name": f"Cliente {sufijo}", "agree": "1",
+                                                           "quote_version": str(version)})
+    assert r.status_code == 303, r.text
 
 
 @pytest.fixture()
@@ -95,6 +105,12 @@ CROSS_TENANT = [
      ("INSERT INTO bookings.booking_line_components (tenant_id, line_id, item_id, quantity)"
       " VALUES (%(a)s, %(line_a)s, %(item_b)s, 1)")),
     ("reserva con zona de B", "UPDATE bookings.bookings SET zone_id = %(zone_b)s WHERE tenant_id = %(a)s"),
+    ("link de una reserva de B",
+     ("INSERT INTO bookings.booking_quote_links (tenant_id, booking_id, token, token_hash)"
+      " VALUES (%(a)s, %(booking_b)s, repeat('x', 43), '\\x01')")),
+    ("aceptación de una reserva de B",
+     ("INSERT INTO bookings.booking_acceptances (tenant_id, booking_id, quote_version, total, deposit_amount,"
+      " terms_text, customer_name) VALUES (%(a)s, %(booking_b)s, 1, 1, 1, 'x', 'x')")),
     ("pago de una reserva de B",
      ("INSERT INTO bookings.payments (tenant_id, booking_id, kind, amount, paid_on, method)"
       " VALUES (%(a)s, %(booking_b)s, 'deposit', 1, current_date, 'cash')")),
@@ -187,6 +203,11 @@ async def test_checks_de_la_base(dos_negocios):
         "UPDATE bookings.booking_lines SET kind = 'logistics' WHERE kind = 'custom'",  # sin concepto
         "UPDATE bookings.booking_lines SET logistics_concept = 'setup' WHERE kind = 'custom'",
         "UPDATE bookings.booking_lines SET logistics_concept = 'flete' WHERE kind = 'logistics'",
+        "UPDATE bookings.bookings SET quote_version = -1",
+        "UPDATE bookings.settings SET quote_terms = repeat('x', 10001)",
+        "UPDATE bookings.booking_quote_links SET token = 'corto'",
+        "UPDATE bookings.booking_acceptances SET customer_name = ' '",
+        "UPDATE bookings.booking_acceptances SET quote_version = -1",
     ):
         with admin(w.pg) as c, pytest.raises(psycopg.errors.CheckViolation):
             c.execute(sql + " WHERE tenant_id = %(a)s" if "WHERE" not in sql else sql + " AND tenant_id = %(a)s",
@@ -195,3 +216,33 @@ async def test_checks_de_la_base(dos_negocios):
     with admin(w.pg) as c, pytest.raises(psycopg.errors.UniqueViolation):
         c.execute("UPDATE bookings.customers SET phone = '+50370000000' WHERE tenant_id = %s", (a,))
         c.execute("INSERT INTO bookings.customers (tenant_id, name, phone) VALUES (%s, 'Otro', '+50370000000')", (a,))
+
+
+async def test_link_por_token_solo_lee_el_link_activo(dos_negocios):
+    """Sin negocio en el contexto, el hash del token deja LEER solo ese link activo (y nada más)."""
+    from app.core.security import token_hash
+
+    w = dos_negocios
+    a = w.ids["a"]
+    with admin(w.pg) as c:
+        token, booking_id = c.execute(
+            "SELECT token, booking_id FROM bookings.booking_quote_links WHERE tenant_id = %s", (a,),
+        ).fetchone()
+    with app_rw(w.pg) as c:
+        set_ctx(c, quote_token_hash=token_hash(token))
+        rows = c.execute("SELECT tenant_id, booking_id FROM bookings.booking_quote_links").fetchall()
+        assert rows == [(a, booking_id)]
+        # Ni la reserva ni nada del negocio: eso pide app.tenant_id
+        for table in ("bookings", "booking_lines", "customers", "booking_acceptances"):
+            assert c.execute(f"SELECT count(*) FROM bookings.{table}").fetchone()[0] == 0
+        # Solo lectura
+        assert c.execute("UPDATE bookings.booking_quote_links SET revoked_at = now()").rowcount == 0
+        assert c.execute("DELETE FROM bookings.booking_quote_links").rowcount == 0
+        set_ctx(c, quote_token_hash=token_hash(token + "x"))
+        assert c.execute("SELECT count(*) FROM bookings.booking_quote_links").fetchone()[0] == 0
+        c.rollback()
+    with admin(w.pg) as c:
+        c.execute("UPDATE bookings.booking_quote_links SET revoked_at = now() WHERE tenant_id = %s", (a,))
+    with app_rw(w.pg) as c:
+        set_ctx(c, quote_token_hash=token_hash(token))
+        assert c.execute("SELECT count(*) FROM bookings.booking_quote_links").fetchone()[0] == 0
