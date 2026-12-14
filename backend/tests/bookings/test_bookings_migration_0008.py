@@ -1,6 +1,6 @@
-"""Migración 0008 (logística): expand puro. Las reservas que ya existían quedan iguales (sin zona,
-sin vencimiento), sus líneas libres siguen siendo `custom` (= manual) y los settings toman los
-defaults. Y se puede volver atrás."""
+"""Migraciones 0008 (logística) y 0009 (cotización enviable): expand puro. Las reservas que ya
+existían quedan iguales (sin zona, sin vencimiento, versión 0 y sin aceptación), sus líneas libres
+siguen siendo `custom` (= manual) y los settings toman los defaults. Y se puede volver atrás."""
 
 from alembic import command
 
@@ -51,6 +51,12 @@ def test_reservas_existentes_quedan_iguales(fresh_db, alembic_cfg):
             "SELECT deposit_percent, quote_validity_days, setup_duration_minutes, teardown_duration_minutes"
             " FROM bookings.settings"
         ).fetchone() == (40, 3, 120, 30)
+        # 0009 (cotización enviable): sin versión, sin aceptación, sin link ni condiciones propias
+        assert c.execute("SELECT quote_version, quote_issued_at, accepted_at FROM bookings.bookings").fetchall() == [
+            (0, None, None),
+        ]
+        assert c.execute("SELECT quote_terms, contact_phone FROM bookings.settings").fetchone() == (None, None)
+        assert c.execute("SELECT count(*) FROM bookings.booking_quote_links").fetchone() == (0,)
 
     command.downgrade(alembic_cfg, "0007")
     with fresh_db.admin_conn("app") as c:

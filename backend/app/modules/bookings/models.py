@@ -1,4 +1,4 @@
-"""Modelos SQLAlchemy del módulo bookings (schema `bookings`, migraciones 0007 y 0008).
+"""Modelos SQLAlchemy del módulo bookings (schema `bookings`, migraciones 0007 a 0009).
 
 La migración es la fuente de verdad (CHECKs, FKs compuestas, policies, triggers); acá solo el
 mapeo, sin `relationship()`: los joins se escriben explícitos.
@@ -9,7 +9,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import Date, DateTime, FetchedValue, MetaData, Numeric, Text, Time, text
-from sqlalchemy.dialects.postgresql import CITEXT
+from sqlalchemy.dialects.postgresql import BYTEA, CITEXT, INET
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 SCHEMA = "bookings"
@@ -61,6 +61,8 @@ class Settings(Base):
     quote_validity_days: Mapped[int] = mapped_column(server_default="3")
     setup_duration_minutes: Mapped[int] = mapped_column(server_default="120")
     teardown_duration_minutes: Mapped[int] = mapped_column(server_default="30")
+    quote_terms: Mapped[str | None] = mapped_column(Text)
+    contact_phone: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
@@ -109,6 +111,9 @@ class Booking(Base):
     notes: Mapped[str | None] = mapped_column(Text)
     zone_id: Mapped[UUID | None]
     quote_expires_at: Mapped[datetime | None] = _opt_ts()
+    quote_version: Mapped[int] = mapped_column(server_default="0")
+    quote_issued_at: Mapped[datetime | None] = _opt_ts()
+    accepted_at: Mapped[datetime | None] = _opt_ts()
     created_by: Mapped[UUID | None]
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -190,3 +195,32 @@ class TimeSurcharge(Base):
     teardown_extra: Mapped[Decimal] = _money()
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
+
+
+class QuoteLink(Base):
+    __tablename__ = "booking_quote_links"
+
+    id: Mapped[UUID] = _pk()
+    tenant_id: Mapped[UUID] = _tenant()
+    booking_id: Mapped[UUID]
+    token: Mapped[str] = mapped_column(Text)
+    token_hash: Mapped[bytes] = mapped_column(BYTEA)
+    created_by: Mapped[UUID | None]
+    created_at: Mapped[datetime] = _created()
+    revoked_at: Mapped[datetime | None] = _opt_ts()
+
+
+class Acceptance(Base):
+    __tablename__ = "booking_acceptances"
+
+    id: Mapped[UUID] = _pk()
+    tenant_id: Mapped[UUID] = _tenant()
+    booking_id: Mapped[UUID]
+    quote_version: Mapped[int]
+    accepted_at: Mapped[datetime] = _created()
+    total: Mapped[Decimal] = _money(default=False)
+    deposit_amount: Mapped[Decimal] = _money(default=False)
+    terms_text: Mapped[str] = mapped_column(Text)
+    customer_name: Mapped[str] = mapped_column(Text)
+    ip: Mapped[str | None] = mapped_column(INET)
+    user_agent: Mapped[str | None] = mapped_column(Text)
