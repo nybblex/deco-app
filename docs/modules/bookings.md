@@ -8,6 +8,8 @@ fechas de montaje, evento y retiro, disponibilidad de stock, seña y pagos.
 - **Entrega R2**: pantallas en la console (`web/src/features/bookings/`). Ver "Console (R2)".
 - **Entrega R3a**: logística por zona y horario, vencimiento de la cotización y tiempos por
   negocio (migración 0008). Ver "Logística (R3a)".
+- **Entrega R3b**: cotización enviable al cliente: link público, PDF, aceptación, versión,
+  renovación y "registrar seña y confirmar" (migración 0009). Ver "Cotización enviable (R3b)".
 
 Código:
 - `backend/app/modules/bookings/`:
@@ -17,10 +19,16 @@ Código:
   - `availability.py`: el cálculo de disponibilidad (barrido de eventos).
   - `customers.py`: clientes y normalización de teléfonos.
   - `logistics.py`: zonas, franjas de recargo y el cálculo puro de las líneas de logística.
+  - `quote.py`: link público, vista del cliente, aceptación, renovación, seña y confirmación, PDF.
+  - `terms.py`: condiciones de la cotización (default, variables, bloques) y formato para el cliente.
+  - `api_public.py` y `public/` (template Jinja `quote.html`, `unavailable.html` y las fuentes):
+    `/q/{token}`.
   - `schemas.py` (entrada y salida, tipadas para el OpenAPI) y `api.py` (endpoints).
   - `seed_demo.py`: reservas de ejemplo (CLI `seed-demo-bookings`).
-- `backend/app/workers/bookings.py`: cron `bookings-autocomplete`.
-- `backend/migrations/versions/0007_bookings.py` y `0008_bookings_logistics.py`.
+- `backend/app/workers/bookings.py`: cron `bookings-autocomplete` y el handler de
+  `booking.quote_accepted`.
+- `backend/migrations/versions/0007_bookings.py`, `0008_bookings_logistics.py` y
+  `0009_bookings_quote_link.py`.
 - Tests: `backend/tests/bookings/`.
 
 ## Decisiones de negocio
@@ -60,6 +68,8 @@ montos en `numeric(12,2)`, `updated_at` por trigger.
 | `booking_line_components` | `line_id` (cascade), `item_id`, `quantity` | La copia de los componentes de una línea `pack` (cantidad por pack). |
 | `payments` | `booking_id` (RESTRICT), `kind`, `amount`, `paid_on` (date), `method`, `note`, `created_by` | |
 | `booking_zones` (0008) | `name`, `sort_order`, `active`, `transport_out_price`, `transport_back_price`, `setup_price`, `teardown_price` | Nombre único por negocio sin distinguir mayúsculas (`lower(name)`); precios ≥ 0. |
+| `booking_quote_links` (0009) | `booking_id`, `token`, `token_hash` (sha256, único), `created_by`, `revoked_at` | Uno activo por reserva (único parcial). Policy extra `link_by_token` (ver R3b). |
+| `booking_acceptances` (0009) | `booking_id`, `quote_version`, `accepted_at`, `total`, `deposit_amount`, `terms_text`, `customer_name`, `ip`, `user_agent` | Histórico; única por `(booking_id, quote_version)`. |
 | `booking_time_surcharges` (0008) | `name`, `start_time`, `end_time` (`time`, hora local), `active`, `transport_out_extra`, `transport_back_extra`, `setup_extra`, `teardown_extra` | CHECK `start_time <> end_time`; extras ≥ 0. |
 
 `bookings`:
@@ -132,8 +142,8 @@ Ejemplo (seed): Santa Tecla con montaje a las 20:00 y retiro a la 01:00 → ida 
   borran las líneas `logistics*` y se generan de nuevo con los precios de hoy (si da lo mismo, no
   se tocan). Las de elemento, pack y `custom` no se tocan. Al crear una reserva con zona se
   generan.
-- En `confirmed`, `completed` y `cancelled` no se recalcula nada (precios congelados; cambiar la
-  zona de una confirmada la guarda pero no toca las líneas).
+- En `confirmed`, `completed` y `cancelled` no se recalcula nada (precios congelados). Desde R3b
+  la zona de una confirmada no se cambia (409 `bookings.zone_frozen`).
 - `POST /bookings/{id}/logistics/recalculate` (SELL): lo mismo a pedido (si cambió la
   configuración). En otro estado, 409 `bookings.logistics_frozen`.
 - **Zona de la reserva**: solo se puede elegir una activa (`bookings.zone_inactive`, 409); si una
@@ -151,7 +161,7 @@ Ejemplo (seed): Santa Tecla con montaje a las 20:00 y retiro a la 01:00 → ida 
   `bookings.warning.logistics_overwritten` en `warnings`).
 - **Vencimiento**: al pasar a `quoted` (desde `draft` o volviendo de `confirmed`) se fija
   `quote_expires_at` = fin del día (23:59:59 hora del negocio) de hoy + `quote_validity_days`
-  (1–60, default 3). En R3a solo se guarda y se muestra; aceptación y renovación, en R3b.
+  (1–60, default 3). Aceptación y renovación: ver R3b.
 - **Tiempos por negocio**: `setup_duration_minutes` (120) y `teardown_duration_minutes` (30),
   0–1440. La ficha propone el montaje esa cantidad de minutos antes del evento y el fin del retiro
   esa cantidad después (reemplazan los 3 h / 2 h fijos de R2). El backend no los impone.
@@ -196,6 +206,129 @@ Auditoría nueva: `bookings.zone_created`, `bookings.zone_updated`, `bookings.zo
   en el día del negocio, rojo "Venció el …" si ya pasó).
 - **Copiar resumen** suma "Zona: …" y un bloque "Logística:". **Duplicar** copia la zona (si
   sigue activa) pero no las líneas de logística: se generan con las fechas nuevas.
+
+## Cotización enviable (R3b)
+
+Decisiones de Mariano (13 dic): la seña se paga cuando el cliente decide; **aceptar no bloquea
+stock** (la reserva se confirma al registrar la seña, como siempre). Condiciones de seña y
+cancelación configurables por negocio, con un texto por defecto. Una cotización vencida no se
+acepta: la vendedora la renueva. El link y el PDF salen del mismo template HTML (WeasyPrint). Y
+un ajuste a R3a: **en confirmadas no se cambia la zona** (409 `bookings.zone_frozen`; para
+cambiarla, volver a cotizada).
+
+### Modelo (migración 0009, expand)
+
+- `booking_quote_links` y `booking_acceptances` (arriba).
+- `bookings.quote_version` (0 = nunca se cotizó), `quote_issued_at` (cuándo salió esa versión;
+  es la "fecha de emisión") y `accepted_at` (la aceptación vigente).
+- `settings.quote_terms` (null = el texto por defecto en el idioma del negocio; hasta 10.000
+  caracteres) y `settings.contact_phone` (el WhatsApp del negocio en la página del cliente;
+  normalizado como el de los clientes).
+
+### Token → negocio sin saltear RLS
+
+La ruta pública no tiene el negocio en la URL. Se eligió **una policy de lectura por token, como
+la de las invitaciones** (ni tabla global ni `SECURITY DEFINER`): el request fija
+`app.quote_token_hash` (el sha256 del token, en `platform_session(quote_token_hash=...)`) y la
+policy `link_by_token` de `booking_quote_links` deja **leer** solo el link activo con ese hash.
+Con su `tenant_id`, el resto del request va en `tenant_session(tenant_id)` como cualquier otro:
+un token de un negocio nunca lee datos de otro, y sin `app.tenant_id` no se ve ninguna reserva
+(test `test_link_por_token_solo_lee_el_link_activo`). El token (32 bytes, url-safe) se guarda
+para volver a mostrar el link en la console; se busca por el hash.
+
+- Se genera cuando la reserva está cotizada (también confirmada o realizada; en borrador 409
+  `bookings.quote_link_not_quoted`). `POST` regenera: revoca el anterior (`revoked_at`) y el
+  link viejo deja de andar. `DELETE` revoca.
+- Revocado, inexistente, reserva cancelada o negocio no activo: la misma página neutra "Este link
+  ya no está disponible" (404).
+
+### Versión y aceptación
+
+- `quote_version` sube cuando cambia algo que ve el cliente **mientras está cotizada**: líneas
+  (también un recálculo de logística), fechas, zona, cliente, título, lugar, seña (porcentaje o
+  monto), renovar, o las condiciones del negocio (todas sus cotizadas). Pasar a cotizada (desde
+  borrador o volviendo de confirmada) también es una versión nueva. Las notas internas y las del
+  lugar no.
+- Si había una aceptación vigente, `accepted_at` vuelve a null, la fila queda como historia y la
+  respuesta trae el aviso `bookings.warning.acceptance_invalidated`. La console avisa antes.
+- **Aceptar** (`POST /q/{token}/accept`, formulario): nombre, "Leí y acepto las condiciones" y la
+  `quote_version` que vio. Otra versión: 409 (la página pide ver la nueva); vencida o no
+  cotizada: 409; la misma versión dos veces: idempotente. Se guarda el texto de las condiciones
+  ya reemplazado (en la zona horaria del negocio y con el redondeo de siempre), total, seña,
+  nombre, IP y user agent. Después del commit se emite `booking.quote_accepted` en Hatchet; por
+  ahora el handler (`bookings-quote-accepted`) solo lo registra en la actividad (sin actor,
+  idempotente). Si Hatchet falla, la aceptación queda igual.
+- **Rate limit** del POST: 10 por token y 30 por IP cada 10 minutos, **en memoria del proceso**
+  (no se comparte entre procesos ni réplicas; con más de una, cada una cuenta por su lado).
+- **Renovar** (`POST /bookings/{id}/renew`, SELL, solo cotizadas): vence de nuevo (hoy + los días
+  del negocio) y sube la versión.
+- **Registrar seña y confirmar** (`POST /bookings/{id}/confirm-with-deposit`, SELL): el pago de
+  tipo seña y la transición a confirmada en la misma transacción, con el chequeo de stock de
+  siempre (`force` con MANAGE). Sin stock: 409 y no queda el pago. Con o sin aceptación.
+
+### Condiciones
+
+Texto con formato mínimo: párrafos (línea en blanco), títulos `## ` y viñetas `- `; nada de HTML
+(el template escapa todo). Variables: `{business_name}`, `{expires_on}`, `{deposit_amount}`,
+`{deposit_percent}`, `{total}`; una desconocida da 422 `bookings.quote_terms_unknown_variable`.
+Vacío = el texto por defecto en el idioma del negocio (`terms.DEFAULT_TERMS`, es y en). Sin
+vencimiento (reservas de antes de R3a), las líneas que usan `{expires_on}` no se muestran.
+Montos como Intl con es-SV (`$1,234.50`; otra moneda, `1,234.50 EUR`).
+
+### Página y PDF
+
+- `/q/{token}` (HTML sin JavaScript), `/q/{token}/pdf` y `GET /bookings/{id}/pdf` (cualquier
+  miembro, cualquier estado menos borrador: 409 `bookings.pdf_draft`). Mismo template
+  (`public/quote.html`), mobile-first, con los colores del theme base (el backend no tiene el
+  theme por negocio todavía) y las fuentes Inter y Fraunces servidas en `/q/assets/fonts`.
+- `noindex, nofollow` (meta y `X-Robots-Tag`), `Cache-Control: no-store` y
+  `Referrer-Policy: no-referrer` (el token va en la URL).
+- Por estado: cotizada vigente (completa, con el formulario); vencida ("Esta cotización venció
+  el …", WhatsApp para pedir una nueva, sin aceptar); confirmada o realizada (solo lectura,
+  "Reserva confirmada" y el saldo); cancelada, la página neutra.
+- Contenido: negocio y WhatsApp, número, emisión, cliente, montaje/evento/retiro, zona, lugar,
+  líneas agrupadas (elementos y packs, logística, otros), total, seña, pagado, saldo,
+  vencimiento y condiciones. Nunca ids internos, notas, precio de catálogo, si una línea se
+  editó a mano ni datos de otros clientes (hay un test).
+- Miniaturas: la variante `thumb` de la portada de cada elemento o pack, leída del bucket por el
+  backend y embebida como data URI (sin URLs firmadas). Sin bucket o si falla, sin foto.
+- WeasyPrint necesita pango: la imagen del backend instala `libpango-1.0-0`,
+  `libpangoft2-1.0-0`, `libharfbuzz-subset0` y `fonts-dejavu-core`; el CI también. En macOS,
+  ver `backend/README.md`. **Caddy no cambió**: `/q/*` del dominio base ya va a la api.
+
+### API (console)
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| GET / POST / DELETE | `/bookings/{id}/quote-link` | Cualquier miembro / SELL / SELL. `{active, url, created_at}`. |
+| POST | `/bookings/{id}/renew` | SELL. |
+| POST | `/bookings/{id}/confirm-with-deposit` | SELL. `{amount, paid_on?, method, note?, force?}`. |
+| GET | `/bookings/{id}/pdf` | Cualquier miembro. |
+| GET | `/bookings/settings/quote-terms/default` | Cualquier miembro. `{text, rendered, blocks, variables}` con valores de ejemplo. |
+| POST | `/bookings/settings/quote-terms/preview` | MANAGE. `{text}` → lo mismo (422 si hay una variable desconocida). |
+
+La reserva devuelve `quote_version`, `accepted_at` (también en los listados), `quote_issued_at`,
+`quote_link_active` y `last_acceptance` (`customer_name`, `accepted_at`, `quote_version`).
+`/bookings?awaiting_deposit=true`: cotizadas aceptadas (falta la seña). Settings suma
+`quote_terms` y `contact_phone` (MANAGE). Auditoría nueva: `bookings.quote_link_created`,
+`bookings.quote_link_revoked`, `bookings.quote_renewed` y `bookings.quote_accepted`.
+
+### Console
+
+- **Ficha** (cotizada): "Enviar cotización" (genera el link si no hay) con copiar, WhatsApp
+  (`wa.me` al teléfono E.164 del cliente con un mensaje corto y el link; si no es E.164, lo
+  explica) y descargar el PDF. Badge "Aceptada por {nombre} el …" (verde) o "Aceptación anulada:
+  la cotización cambió" (ámbar). Guardar un cambio que anula la aceptación (todo menos las
+  notas) o renovar pide confirmación. "Renovar" al lado del vencimiento si vence hoy o mañana o
+  ya venció. Aceptada: la acción principal es "Registrar seña y confirmar" (monto precargado: lo
+  que falta de la seña); sin aceptar, está en "Más acciones". "Más acciones" suma "Regenerar
+  link" y "Revocar link" (con confirmación). Confirmada: el selector de zona deshabilitado, con
+  la explicación.
+- **Listado**: "Aceptadas sin seña" (`?awaiting=1`) y el badge "Aceptada · sin seña".
+- **Configuración › Reservas**: "WhatsApp del negocio" y "Condiciones de la cotización" (editor,
+  variables que se insertan con un toque, vista previa del backend y "Restaurar texto por
+  defecto"; guardar el default manda null).
+- **Copiar resumen** suma "Cotización: {link}" si hay uno activo.
 
 ## Zona horaria
 
@@ -426,6 +559,9 @@ Crea, en la zona del negocio y con fechas relativas al día en que se corre:
   chocara con una activa que ya cargó el negocio, entra desactivada). Seis reservas con zona (y
   su logística); la "Cena de gala Fundación Luz" con montaje y retiro nocturnos; las cotizadas
   con vencimiento (una vence mañana y otra ya venció).
+- (R3b) las cotizadas con link activo (si nunca tuvieron uno); "Baby shower de la familia Mejía"
+  aceptada por el cliente y "Boda Rivas–Guzmán" aceptada y después cambiada (aceptación anulada,
+  versión 2). Solo sobre cotizadas del seed sin aceptaciones.
 
 En un droplet (desde `/srv/deco`):
 
