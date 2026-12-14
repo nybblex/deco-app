@@ -311,3 +311,12 @@ export function neededByItem(
 }
 
 export const patchChanged = (p: BookingPatch) => Object.keys(p).some((k) => k !== "force");
+
+/**
+ * Cambia algo que ve el cliente en la cotización (todo menos las notas internas y las del lugar):
+ * si la reserva está cotizada y aceptada, guardar anula la aceptación (la API sube la versión).
+ */
+export function clientVisibleChanged(base: BookingDraft, d: BookingDraft): boolean {
+  const visible = (x: BookingDraft) => JSON.stringify({ ...x, notes: "", venue_notes: "" });
+  return visible(base) !== visible(d);
+}

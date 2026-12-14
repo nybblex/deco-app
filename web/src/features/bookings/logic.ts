@@ -86,12 +86,29 @@ export const STATUS_VARIANT: Record<BookingStatus, "neutral" | "accent" | "succe
     cancelled: "danger",
   };
 
-/** Link de WhatsApp: solo con un número en formato internacional (+503…). */
-export function whatsappUrl(phone: string | null | undefined): string | null {
+/** Link de WhatsApp: solo con un número en formato internacional (+503…); con `text`, el mensaje. */
+export function whatsappUrl(phone: string | null | undefined, text?: string): string | null {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, "");
-  if (!phone.trim().startsWith("+") || digits.length < 8) return null;
-  return `https://wa.me/${digits}`;
+  if (!phone.trim().startsWith("+") || digits.length < 8 || digits.length > 15) return null;
+  return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+}
+
+// --------------------------------------------------------------- aceptación
+
+export type AcceptanceState = "accepted" | "invalidated" | null;
+
+/**
+ * Aceptación del cliente: "accepted" si hay una vigente; "invalidated" si el cliente aceptó una
+ * versión anterior de una cotizada que después cambió; si no, null.
+ */
+export function acceptanceState(b: {
+  status: BookingStatus;
+  accepted_at?: string | null;
+  last_acceptance?: { quote_version: number } | null;
+}): AcceptanceState {
+  if (b.accepted_at) return "accepted";
+  return b.status === "quoted" && b.last_acceptance ? "invalidated" : null;
 }
 
 // ------------------------------------------------------------- resumen (WhatsApp)
@@ -106,6 +123,8 @@ export interface SummaryInput {
   zone?: string | null;
   lines: { kind: string; quantity: number; description: string; line_total: string }[];
   totals: { total: string; deposit: string; paid: string; balance: string };
+  /** El link público de la cotización, si hay uno activo. */
+  link?: string | null;
   currency: string;
   locale: string;
   timeZone: string;
@@ -146,6 +165,7 @@ export function buildSummary(s: SummaryInput): string {
   ];
   if (toCents(s.totals.paid) !== 0n) out.push(s.t("bookings.summary.paid", { amount: money(s.totals.paid) }));
   out.push(s.t("bookings.summary.balance", { amount: money(s.totals.balance) }));
+  if (s.link) out.push("", s.t("bookings.summary.link", { link: s.link }));
   return out.join("\n");
 }
 

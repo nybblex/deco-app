@@ -27,6 +27,7 @@ export function LogisticsSection({
   lines,
   onLine,
   canPickZone,
+  zoneFrozen = false,
   canEditLines,
   willRecalc,
 }: {
@@ -38,6 +39,8 @@ export function LogisticsSection({
   lines: LineDraft[];
   onLine: (key: string, patch: Partial<LineDraft>) => void;
   canPickZone: boolean;
+  /** Confirmada: la zona no se cambia (su logística quedó fija); hay que volver a cotizada. */
+  zoneFrozen?: boolean;
   canEditLines: boolean;
   /** Hay cambios sin guardar que regeneran la logística. */
   willRecalc: boolean;
@@ -82,6 +85,11 @@ export function LogisticsSection({
             </option>
           ))}
         </Select>
+        {zoneFrozen ? (
+          <p className="text-xs text-muted-foreground" data-testid="zone-frozen">
+            {t("bookings.logistics.zone_frozen")}
+          </p>
+        ) : null}
         {!zones.isPending && !zones.data?.some((z) => z.active) ? (
           <p className="text-xs text-muted-foreground">{t("bookings.logistics.no_zones")}</p>
         ) : null}

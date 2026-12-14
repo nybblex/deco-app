@@ -4,6 +4,7 @@
  *
  * Query keys, todas bajo ["tenant", slug, "bookings", ...]:
  *   bookings → list(filtros) | detail(id) | upcoming(días) | settings | zones | surcharges
+ *            → quoteLink(id) | quoteTerms(texto)
  *            → availability(ids, ventana, excluida) → calendar(ventana, filtros)
  *            → customers → list(q) | detail(id)
  * Al estar todo bajo la misma raíz, `invalidateBookings` refresca de una vez la ficha, los
@@ -41,6 +42,11 @@ export type ZonePatch = Schemas["ZonePatchIn"];
 export type Surcharge = Schemas["SurchargeOut"];
 export type SurchargeIn = Schemas["SurchargeIn"];
 export type SurchargePatch = Schemas["SurchargePatchIn"];
+export type QuoteLink = Schemas["QuoteLinkOut"];
+export type Acceptance = Schemas["AcceptanceOut"];
+export type DepositIn = Schemas["DepositIn"];
+export type QuoteTerms = Schemas["QuoteTermsOut"];
+export type TermsBlock = Schemas["TermsBlock"];
 export type LineKind = Line["kind"];
 export type LogisticsConcept = NonNullable<Line["logistics_concept"]>;
 export type BookingSort = "number" | "-number" | "event_start" | "-event_start";
@@ -87,6 +93,8 @@ export interface BookingFilters {
   end?: string;
   q?: string;
   conflict?: boolean;
+  /** Cotizadas que el cliente aceptó (falta registrar la seña). */
+  awaiting_deposit?: boolean;
   customer_id?: string;
   sort?: BookingSort;
 }
@@ -117,6 +125,8 @@ export const bookingKeys = {
   settings: (slug: string) => [...bookingKeys.all(slug), "settings"] as const,
   zones: (slug: string) => [...bookingKeys.all(slug), "zones"] as const,
   surcharges: (slug: string) => [...bookingKeys.all(slug), "surcharges"] as const,
+  quoteLink: (slug: string, id: string) => [...bookingKeys.all(slug), "quote-link", id] as const,
+  quoteTerms: (slug: string, text: string | null) => [...bookingKeys.all(slug), "quote-terms", text] as const,
   availability: (slug: string, p: AvailabilityParams) =>
     [...bookingKeys.all(slug), "availability", p] as const,
   calendar: (slug: string, p: CalendarParams) => [...bookingKeys.all(slug), "calendar", p] as const,
@@ -144,6 +154,7 @@ export async function fetchBookings(slug: string, f: BookingFilters, limit: numb
           end: f.end,
           q: f.q || undefined,
           conflict: f.conflict,
+          awaiting_deposit: f.awaiting_deposit || undefined,
           customer_id: f.customer_id,
           sort: f.sort,
           limit,
@@ -162,6 +173,11 @@ export const bookingQuery = (slug: string, id: string) =>
         api.GET("/api/tenants/{slug}/bookings/{booking_id}", { params: { path: { slug, booking_id: id } } }),
       ),
   });
+
+export const fetchBooking = (slug: string, id: string) =>
+  unwrap(
+    api.GET("/api/tenants/{slug}/bookings/{booking_id}", { params: { path: { slug, booking_id: id } } }),
+  );
 
 export const upcomingQuery = (slug: string, days = 14) =>
   queryOptions({
@@ -192,6 +208,39 @@ export const surchargesQuery = (slug: string) =>
     queryKey: bookingKeys.surcharges(slug),
     queryFn: () => unwrap(api.GET("/api/tenants/{slug}/booking-surcharges", { params: { path: { slug } } })),
     staleTime: 60_000,
+  });
+
+/** El link público de la cotización (`active: false` si no hay). */
+export const quoteLinkQuery = (slug: string, id: string) =>
+  queryOptions({
+    queryKey: bookingKeys.quoteLink(slug, id),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/tenants/{slug}/bookings/{booking_id}/quote-link", {
+          params: { path: { slug, booking_id: id } },
+        }),
+      ),
+  });
+
+/** Condiciones con valores de ejemplo: las por defecto (`text` null) o una vista previa del texto. */
+export const quoteTermsQuery = (slug: string, text: string | null) =>
+  queryOptions({
+    queryKey: bookingKeys.quoteTerms(slug, text),
+    queryFn: () =>
+      text === null
+        ? unwrap(
+            api.GET("/api/tenants/{slug}/bookings/settings/quote-terms/default", {
+              params: { path: { slug } },
+            }),
+          )
+        : unwrap(
+            api.POST("/api/tenants/{slug}/bookings/settings/quote-terms/preview", {
+              params: { path: { slug } },
+              body: { text },
+            }),
+          ),
+    placeholderData: (prev) => prev,
+    retry: false,
   });
 
 export const availabilityQuery = (slug: string, p: AvailabilityParams) =>
@@ -331,6 +380,39 @@ export const recalculateLogistics = (slug: string, id: string) =>
     }),
   );
 
+export const createQuoteLink = (slug: string, id: string) =>
+  unwrap(
+    api.POST("/api/tenants/{slug}/bookings/{booking_id}/quote-link", {
+      params: { path: { slug, booking_id: id } },
+    }),
+  );
+
+export const revokeQuoteLink = (slug: string, id: string) =>
+  unwrap(
+    api.DELETE("/api/tenants/{slug}/bookings/{booking_id}/quote-link", {
+      params: { path: { slug, booking_id: id } },
+    }),
+  );
+
+export const renewQuote = (slug: string, id: string) =>
+  unwrap(
+    api.POST("/api/tenants/{slug}/bookings/{booking_id}/renew", {
+      params: { path: { slug, booking_id: id } },
+    }),
+  );
+
+export const confirmWithDeposit = (slug: string, id: string, body: DepositIn) =>
+  unwrap(
+    api.POST("/api/tenants/{slug}/bookings/{booking_id}/confirm-with-deposit", {
+      params: { path: { slug, booking_id: id } },
+      body,
+    }),
+  );
+
+/** El PDF de la cotización (lo sirve la API; el navegador lo descarga con la cookie de sesión). */
+export const quotePdfUrl = (slug: string, id: string) =>
+  `/api/tenants/${encodeURIComponent(slug)}/bookings/${encodeURIComponent(id)}/pdf`;
+
 export const createZone = (slug: string, body: ZoneIn) =>
   unwrap(api.POST("/api/tenants/{slug}/booking-zones", { params: { path: { slug } }, body }));
 
@@ -385,3 +467,4 @@ export const INSUFFICIENT_STOCK = "bookings.insufficient_stock";
 export const PHONE_TAKEN = "bookings.customer_phone_taken";
 export const SURCHARGE_OVERLAP = "bookings.surcharge_overlap";
 export const ZONE_IN_USE = "bookings.zone_in_use";
+export const TERMS_UNKNOWN_VARIABLE = "bookings.quote_terms_unknown_variable";

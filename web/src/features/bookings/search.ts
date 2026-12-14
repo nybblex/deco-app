@@ -2,7 +2,7 @@
  * Filtros de los listados y del calendario en la URL (search params): links compartibles y el
  * botón atrás vuelve al filtro anterior. Solo van los valores distintos del default.
  *
- *   /bookings?tab=confirmed&range=month&q=sofía&conflict=1&sort=-number
+ *   /bookings?tab=confirmed&range=month&q=sofía&conflict=1&awaiting=1&sort=-number
  *   /bookings?range=custom&from=2026-12-01&to=2026-12-31
  *   /calendar?week=2026-12-14&cat=<id>&q=arco&quoted=1
  *   /customers?q=sofía
@@ -33,6 +33,8 @@ export interface BookingSearch {
   from?: string;
   to?: string;
   conflict?: true;
+  /** Cotizadas aceptadas por el cliente que esperan la seña. */
+  awaiting?: true;
   sort?: "-number";
 }
 
@@ -50,6 +52,7 @@ export function parseBookingSearch(s: Record<string, unknown>): BookingSearch {
     from: range === "custom" ? date(s.from) : undefined,
     to: range === "custom" ? date(s.to) : undefined,
     conflict: flag(s.conflict),
+    awaiting: flag(s.awaiting),
     sort: s.sort === "-number" ? "-number" : undefined,
   };
 }
@@ -85,11 +88,12 @@ export function bookingFilters(s: BookingSearch, today: string): BookingFilters 
     end,
     q: s.q,
     conflict: s.conflict,
+    awaiting_deposit: s.awaiting,
     sort: s.sort ?? "event_start",
   };
 }
 
-export const hasBookingFilters = (s: BookingSearch) => Boolean(s.q || s.range || s.conflict);
+export const hasBookingFilters = (s: BookingSearch) => Boolean(s.q || s.range || s.conflict || s.awaiting);
 
 export function compact<T extends object>(s: T): T {
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as T;
