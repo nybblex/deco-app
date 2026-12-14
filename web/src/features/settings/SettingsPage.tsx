@@ -17,6 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTenantFormat } from "@/features/session/useFormat";
 import { SurchargesCard, ZonesCard } from "@/features/bookings/LogisticsSettings";
 import { BookingSettingsCard } from "@/features/bookings/SettingsCard";
+import { QuoteTermsCard } from "@/features/bookings/TermsSettings";
 import { canManage, isOwnerLevel } from "@/lib/permissions";
 import { isNonEmpty } from "@/lib/validation";
 
@@ -55,6 +56,7 @@ export function SettingsPage() {
       <BookingSettingsCard slug={slug} locale={fmt.locale} />
       <ZonesCard slug={slug} currency={tenant.data.currency} locale={fmt.locale} />
       <SurchargesCard slug={slug} currency={tenant.data.currency} locale={fmt.locale} />
+      <QuoteTermsCard slug={slug} />
       {owner ? <Activity slug={slug} tenant={tenant.data} /> : null}
     </div>
   );

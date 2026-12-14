@@ -15,7 +15,8 @@ import { bookingKeys, settingsQuery, updateSettings, type BookingSettings } from
 import { validateTiming } from "./logisticsForm";
 
 /**
- * Configuración › Reservas (MANAGE): porcentaje de seña, si se retiene al cancelar, y
+ * Configuración › Reservas (MANAGE): porcentaje de seña, el WhatsApp del negocio (en la
+ * cotización que ve el cliente), si se retiene la seña al cancelar, y
  * "Vencimiento y tiempos" (días de validez de una cotización y duración del montaje y del
  * desmontaje, que usa la ficha para proponer los horarios).
  */
@@ -57,6 +58,7 @@ function SettingsForm({
   const toast = useToast();
   const [pct, setPct] = useState(decimalToInput(String(Number(settings.deposit_percent)), locale));
   const [retain, setRetain] = useState(settings.retain_deposit_on_cancel);
+  const [phone, setPhone] = useState(settings.contact_phone ?? "");
   const [timing, setTiming] = useState({
     validity: String(settings.quote_validity_days),
     setup: String(settings.setup_duration_minutes),
@@ -74,6 +76,7 @@ function SettingsForm({
         quote_validity_days: Number(timing.validity),
         setup_duration_minutes: Number(timing.setup),
         teardown_duration_minutes: Number(timing.teardown),
+        contact_phone: phone.trim() || null,
       }),
     onSuccess: (saved) => {
       qc.setQueryData(bookingKeys.settings(slug), saved);
@@ -95,6 +98,18 @@ function SettingsForm({
           value={pct}
           error={!pctValid ? t("bookings.settings.percent_invalid") : undefined}
           onChange={(e) => setPct(e.target.value)}
+        />
+      </div>
+      <div className="sm:max-w-xs">
+        <Field
+          label={t("bookings.settings.contact_phone")}
+          hint={t("bookings.settings.contact_phone_hint")}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          maxLength={40}
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
         />
       </div>
       <label className="flex items-center justify-between gap-3 text-sm">
