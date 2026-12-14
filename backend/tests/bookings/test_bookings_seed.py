@@ -34,7 +34,8 @@ async def test_seed_idempotente(world):  # noqa: F811
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.returncode == 0, p.stderr
     assert p.stdout.strip() == (
-        "Seeded demo bookings for tenant demo: created 3 zones, 2 surcharges, 8 customers, 12 bookings, 11 payments"
+        "Seeded demo bookings for tenant demo: created 3 zones, 2 surcharges, 8 customers, 12 bookings, 11 payments,"
+        " 3 quote links, 2 acceptances"
     )
     first = _counts(world.pg)
     with admin(world.pg) as c:
@@ -48,7 +49,8 @@ async def test_seed_idempotente(world):  # noqa: F811
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.returncode == 0, p.stderr
     assert p.stdout.strip() == (
-        "Seeded demo bookings for tenant demo: created 0 zones, 0 surcharges, 0 customers, 1 bookings, 0 payments"
+        "Seeded demo bookings for tenant demo: created 0 zones, 0 surcharges, 0 customers, 1 bookings, 0 payments,"
+        " 0 quote links, 0 acceptances"
     )
     p = _cli("seed-demo-bookings", "--tenant", "demo")
     assert p.stdout.strip() == "Demo bookings for tenant demo are already complete: nothing to do"
@@ -98,6 +100,18 @@ async def test_seed_idempotente(world):  # noqa: F811
     assert gala["balance"] == "0.00"
     quoted = (await api.get("/bookings", params={"status": ["quoted"]}))["items"]
     assert all(b["quote_expires_at"] for b in quoted)
+
+    # Cotización enviable: las cotizadas con link; una aceptada y otra con la aceptación anulada
+    details = {b["title"]: await api.get(f"/bookings/{b['id']}") for b in quoted}
+    assert all(d["quote_link_active"] for d in details.values())
+    accepted = details["Baby shower de la familia Mejía"]
+    assert accepted["accepted_at"] and accepted["last_acceptance"]["customer_name"] == "José Alberto Mejía"
+    voided = details["Boda Rivas–Guzmán"]
+    assert voided["accepted_at"] is None and voided["quote_version"] == 2
+    assert voided["last_acceptance"]["quote_version"] == 1
+    assert details["Fiesta de fin de año corporativa"]["last_acceptance"] is None
+    awaiting = (await api.get("/bookings", params={"awaiting_deposit": True}))["items"]
+    assert [b["title"] for b in awaiting] == ["Baby shower de la familia Mejía"]
 
 
 async def test_seed_se_niega_fuera_de_demo(world):  # noqa: F811
