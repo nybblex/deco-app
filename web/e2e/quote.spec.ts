@@ -36,7 +36,10 @@ test("link → el cliente acepta → registrar seña y confirmar → el link dic
   const created = await page.request.post(`/api/tenants/${slug}/bookings`, {
     headers,
     data: {
-      customer: { name: `Cliente ${mobile ? "cel" : "pc"} ${s.run}`, phone: `+503 7${String(Date.now()).slice(-7)}` },
+      customer: {
+        name: `Cliente ${mobile ? "cel" : "pc"} ${s.run}`,
+        phone: `+503 7${String(Date.now()).slice(-7)}`,
+      },
       title: `Cumple enviable ${s.run}`,
       setup_start: `${day}T10:00:00-06:00`,
       event_start: `${day}T16:00:00-06:00`,
@@ -60,7 +63,10 @@ test("link → el cliente acepta → registrar seña y confirmar → el link dic
   const linkInput = panel.getByTestId("quote-link");
   await expect(linkInput).toHaveValue(/\/q\/[A-Za-z0-9_-]{43,}$/);
   const url = await linkInput.inputValue();
-  await expect(panel.getByTestId("send-whatsapp")).toHaveAttribute("href", /^https:\/\/wa\.me\/503\d{8}\?text=/);
+  await expect(panel.getByTestId("send-whatsapp")).toHaveAttribute(
+    "href",
+    /^https:\/\/wa\.me\/503\d{8}\?text=/,
+  );
   await expect(panel.getByTestId("send-pdf")).toHaveAttribute(
     "href",
     `/api/tenants/${slug}/bookings/${booking.id}/pdf`,
@@ -84,7 +90,9 @@ test("link → el cliente acepta → registrar seña y confirmar → el link dic
   await expect(page.getByTestId("acceptance")).toContainText("Valeria López");
   const bar = page.getByTestId("booking-bar");
   await bar.getByRole("button", { name: es["bookings.actions.deposit"] }).click();
-  const dialog = page.getByRole("dialog", { name: fill(es["bookings.deposit.title"]!, { code: booking.code }) });
+  const dialog = page.getByRole("dialog", {
+    name: fill(es["bookings.deposit.title"]!, { code: booking.code }),
+  });
   await expect(dialog.getByLabel(es["bookings.payments.amount"]!)).toHaveValue("60.00");
   await dialog.getByRole("button", { name: es["bookings.actions.deposit"] }).click();
   await expect(page.getByText(es["bookings.done.deposit"]!)).toBeVisible();
