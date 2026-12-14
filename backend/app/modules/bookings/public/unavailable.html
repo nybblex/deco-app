@@ -1,0 +1,23 @@
+{#- Link revocado, inexistente, de una reserva cancelada o de un negocio no activo: la misma
+    página neutra (404), sin decir si existió. -#}
+<!DOCTYPE html>
+<html lang="{{ locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ t("unavailable.title") }}</title>
+<style>
+body { margin: 0; background: #FBF7F2; color: #3A2A26; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 480px; margin: 18vh auto 0; padding: 24px; text-align: center; }
+h1 { font-family: Georgia, serif; font-size: 24px; font-weight: 600; margin: 0 0 8px; }
+p { color: #6E5A54; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{ t("unavailable.title") }}</h1>
+  <p>{{ t("unavailable.body") }}</p>
+</main>
+</body>
+</html>

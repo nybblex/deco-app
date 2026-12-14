@@ -1133,6 +1133,46 @@ export interface paths {
     patch: operations["update_settings_api_tenants__slug__bookings_settings_patch"];
     trace?: never;
   };
+  "/api/tenants/{slug}/bookings/settings/quote-terms/default": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Default Quote Terms
+     * @description Las condiciones por defecto en el idioma del negocio (con valores de ejemplo).
+     */
+    get: operations["default_quote_terms_api_tenants__slug__bookings_settings_quote_terms_default_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/settings/quote-terms/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview Quote Terms
+     * @description Vista previa con valores de ejemplo. 422 `bookings.quote_terms_unknown_variable`.
+     */
+    post: operations["preview_quote_terms_api_tenants__slug__bookings_settings_quote_terms_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/tenants/{slug}/bookings/{booking_id}": {
     parameters: {
       query?: never;
@@ -1215,6 +1255,94 @@ export interface paths {
      *     `bookings.warning.logistics_overwritten`.
      */
     post: operations["recalculate_logistics_api_tenants__slug__bookings__booking_id__logistics_recalculate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/quote-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Quote Link
+     * @description El link público activo de la cotización (`active: false` si no hay).
+     */
+    get: operations["get_quote_link_api_tenants__slug__bookings__booking_id__quote_link_get"];
+    put?: never;
+    /**
+     * Create Quote Link
+     * @description Genera el link (cotizada, confirmada o realizada; en borrador 409
+     *     `bookings.quote_link_not_quoted`). Si ya había uno, lo revoca: el viejo deja de andar.
+     */
+    post: operations["create_quote_link_api_tenants__slug__bookings__booking_id__quote_link_post"];
+    /** Revoke Quote Link */
+    delete: operations["revoke_quote_link_api_tenants__slug__bookings__booking_id__quote_link_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/renew": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Renew Quote
+     * @description Cotizada: vence de nuevo (hoy + los días del negocio) y sube la versión.
+     */
+    post: operations["renew_quote_api_tenants__slug__bookings__booking_id__renew_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/confirm-with-deposit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm With Deposit
+     * @description Registra la seña y confirma en una transacción. Sin stock: 409 `bookings.insufficient_stock`
+     *     y no queda el pago (o `force` con MANAGE).
+     */
+    post: operations["confirm_with_deposit_api_tenants__slug__bookings__booking_id__confirm_with_deposit_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/tenants/{slug}/bookings/{booking_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Booking Pdf
+     * @description La cotización en PDF (el mismo template que la página del cliente). Cualquier estado menos
+     *     borrador (409 `bookings.pdf_draft`).
+     */
+    get: operations["booking_pdf_api_tenants__slug__bookings__booking_id__pdf_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1417,6 +1545,18 @@ export interface components {
       name?: string | null;
       /** Password */
       password?: string | null;
+    };
+    /** AcceptanceOut */
+    AcceptanceOut: {
+      /** Customer Name */
+      customer_name: string;
+      /**
+       * Accepted At
+       * Format: date-time
+       */
+      accepted_at: string;
+      /** Quote Version */
+      quote_version: number;
     };
     /** AccountTokenOut */
     AccountTokenOut: {
@@ -1734,6 +1874,10 @@ export interface components {
       overbooking_forced: boolean;
       /** Quote Expires At */
       quote_expires_at: string | null;
+      /** Quote Version */
+      quote_version: number;
+      /** Accepted At */
+      accepted_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -1773,6 +1917,11 @@ export interface components {
       cancel_reason: string | null;
       /** Deposit Retained */
       deposit_retained: boolean | null;
+      /** Quote Issued At */
+      quote_issued_at: string | null;
+      /** Quote Link Active */
+      quote_link_active: boolean;
+      last_acceptance: components["schemas"]["AcceptanceOut"] | null;
       /** Lines */
       lines: components["schemas"]["LineOut"][];
       /** Payments */
@@ -1879,6 +2028,10 @@ export interface components {
       overbooking_forced: boolean;
       /** Quote Expires At */
       quote_expires_at: string | null;
+      /** Quote Version */
+      quote_version: number;
+      /** Accepted At */
+      accepted_at: string | null;
       /**
        * Created At
        * Format: date-time
@@ -2252,6 +2405,32 @@ export interface components {
       limit: number;
       /** Offset */
       offset: number;
+    };
+    /**
+     * DepositIn
+     * @description Registrar seña y confirmar: los datos del pago (el tipo es siempre seña).
+     */
+    DepositIn: {
+      /**
+       * Amount
+       * @description Monto decimal como string
+       * @example 25.00
+       */
+      amount: string;
+      /** Paid On */
+      paid_on?: string | null;
+      /**
+       * Method
+       * @enum {string}
+       */
+      method: "transfer" | "cash" | "card" | "other";
+      /** Note */
+      note?: string | null;
+      /**
+       * Force
+       * @default false
+       */
+      force: boolean;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -3202,6 +3381,31 @@ export interface components {
       /** Platform Role */
       platform_role: string;
     };
+    /** QuoteLinkOut */
+    QuoteLinkOut: {
+      /** Active */
+      active: boolean;
+      /** Url */
+      url: string | null;
+      /** Created At */
+      created_at: string | null;
+    };
+    /** QuoteTermsIn */
+    QuoteTermsIn: {
+      /** Text */
+      text?: string | null;
+    };
+    /** QuoteTermsOut */
+    QuoteTermsOut: {
+      /** Text */
+      text: string;
+      /** Rendered */
+      rendered: string;
+      /** Blocks */
+      blocks: components["schemas"]["TermsBlock"][];
+      /** Variables */
+      variables: string[];
+    };
     /** RelationCreatedOut */
     RelationCreatedOut: {
       /**
@@ -3265,6 +3469,10 @@ export interface components {
       setup_duration_minutes: number;
       /** Teardown Duration Minutes */
       teardown_duration_minutes: number;
+      /** Quote Terms */
+      quote_terms: string | null;
+      /** Contact Phone */
+      contact_phone: string | null;
     };
     /** SettingsPatchIn */
     SettingsPatchIn: {
@@ -3278,6 +3486,10 @@ export interface components {
       setup_duration_minutes?: number | null;
       /** Teardown Duration Minutes */
       teardown_duration_minutes?: number | null;
+      /** Quote Terms */
+      quote_terms?: string | null;
+      /** Contact Phone */
+      contact_phone?: string | null;
     };
     /**
      * SurchargeIn
@@ -3551,6 +3763,18 @@ export interface components {
       email: string;
       /** Status */
       status: string;
+    };
+    /** TermsBlock */
+    TermsBlock: {
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "heading" | "paragraph" | "list";
+      /** Text */
+      text?: string | null;
+      /** Items */
+      items?: string[] | null;
     };
     /** TransitionIn */
     TransitionIn: {
@@ -6466,6 +6690,8 @@ export interface operations {
         /** @description Número (R-0012), título o cliente */
         q?: string | null;
         conflict?: boolean | null;
+        /** @description Cotizadas aceptadas por el cliente (falta la seña) */
+        awaiting_deposit?: boolean;
         sort?:
           | "number"
           | "-number"
@@ -6640,6 +6866,72 @@ export interface operations {
       };
     };
   };
+  default_quote_terms_api_tenants__slug__bookings_settings_quote_terms_default_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuoteTermsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_quote_terms_api_tenants__slug__bookings_settings_quote_terms_preview_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QuoteTermsIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuoteTermsOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_booking_api_tenants__slug__bookings__booking_id__get: {
     parameters: {
       query?: never;
@@ -6799,6 +7091,200 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_quote_link_api_tenants__slug__bookings__booking_id__quote_link_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuoteLinkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_quote_link_api_tenants__slug__bookings__booking_id__quote_link_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuoteLinkOut"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revoke_quote_link_api_tenants__slug__bookings__booking_id__quote_link_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  renew_quote_api_tenants__slug__bookings__booking_id__renew_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_with_deposit_api_tenants__slug__bookings__booking_id__confirm_with_deposit_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DepositIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BookingDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  booking_pdf_api_tenants__slug__bookings__booking_id__pdf_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        booking_id: string;
+        slug: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description La cotización en PDF */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": unknown;
         };
       };
       /** @description Validation Error */

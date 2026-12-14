@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ListSkeleton, QueryError } from "@/components/QueryState";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -162,6 +163,13 @@ export function BookingsPage() {
           />
           {t("bookings.list.only_conflict")}
         </label>
+        <label className="flex min-h-11 items-center gap-2 text-sm lg:pb-0">
+          <Checkbox
+            checked={!!search.awaiting}
+            onChange={(e) => setSearch({ awaiting: e.target.checked ? true : undefined })}
+          />
+          {t("bookings.list.only_awaiting")}
+        </label>
       </div>
       {range === "custom" ? (
         <div className="grid grid-cols-2 gap-2 sm:max-w-md">
@@ -260,8 +268,13 @@ function BookingRow({ slug, booking: b, locale }: { slug: string; booking: Booki
           {b.code}
           {b.has_conflict ? <ConflictIcon /> : null}
         </span>
-        <span className="justify-self-end md:order-4 md:justify-self-start">
+        <span className="flex flex-wrap items-center justify-end gap-1 justify-self-end md:order-4 md:justify-start md:justify-self-start">
           <StatusBadge status={b.status} />
+          {b.status === "quoted" && b.accepted_at ? (
+            <Badge variant="success" data-testid="awaiting-deposit">
+              {t("bookings.list.awaiting_deposit")}
+            </Badge>
+          ) : null}
         </span>
         <span className="col-span-2 min-w-0 md:order-2 md:col-span-1">
           <span className="block truncate font-medium">{b.customer.name}</span>

@@ -141,8 +141,9 @@ pegado a una conexión del pool):
 | `app.tenant_id` | `platform.current_tenant_id()` (uuid) | `tenant_session(tenant_id, user_id=None)` |
 | `app.user_id` | `platform.current_app_user_id()` (uuid) | `tenant_session(..., user_id)` y `platform_session(user_id)` |
 | `app.invite_token_hash` | `platform.current_invite_token_hash()` (bytea; se setea en hex) | `platform_session(invite_token_hash=...)` |
+| `app.quote_token_hash` | `bookings.current_quote_token_hash()` (bytea; hex) | `platform_session(quote_token_hash=...)`: el link público de una cotización (ver bookings.md, R3b) |
 
-Las tres devuelven NULL si no están seteadas (o si quedaron en `''`), y con NULL ninguna policy
+Todas devuelven NULL si no están seteadas (o si quedaron en `''`), y con NULL ninguna policy
 matchea. `app.core.db.set_context()` las reemplaza juntas dentro de una transacción abierta (lo usa
 `create_tenant` para pasar de lo global al tenant recién creado). Antes de cambiar el contexto hace
 `flush`: lo pendiente del ORM se escribe con el contexto con el que se creó (con el nuevo, RLS lo

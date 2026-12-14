@@ -44,7 +44,8 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
 _SET_CONTEXT = text(
     "SELECT set_config('app.tenant_id', :tenant_id, true),"
     " set_config('app.user_id', :user_id, true),"
-    " set_config('app.invite_token_hash', :invite_token_hash, true)"
+    " set_config('app.invite_token_hash', :invite_token_hash, true),"
+    " set_config('app.quote_token_hash', :quote_token_hash, true)"
 )
 
 
@@ -54,10 +55,11 @@ async def set_context(
     tenant_id: UUID | None = None,
     user_id: UUID | None = None,
     invite_token_hash: bytes | None = None,
+    quote_token_hash: bytes | None = None,
 ) -> None:
     """Fija el contexto de RLS de la transacción en curso. None = sin setear (la función da NULL).
 
-    Reemplaza los tres valores: lo que no se pasa queda vacío. Antes hace flush: lo pendiente
+    Reemplaza todos los valores: lo que no se pasa queda vacío. Antes hace flush: lo pendiente
     del ORM se escribe con el contexto anterior (con el nuevo, RLS lo rechazaría).
     """
     await session.flush()
@@ -67,6 +69,7 @@ async def set_context(
             "tenant_id": str(UUID(str(tenant_id))) if tenant_id is not None else "",
             "user_id": str(UUID(str(user_id))) if user_id is not None else "",
             "invite_token_hash": invite_token_hash.hex() if invite_token_hash is not None else "",
+            "quote_token_hash": quote_token_hash.hex() if quote_token_hash is not None else "",
         },
     )
 
@@ -85,15 +88,18 @@ async def tenant_session(tenant_id: UUID, user_id: UUID | None = None) -> AsyncI
 
 @asynccontextmanager
 async def platform_session(
-    user_id: UUID | None = None, invite_token_hash: bytes | None = None
+    user_id: UUID | None = None, invite_token_hash: bytes | None = None, quote_token_hash: bytes | None = None,
 ) -> AsyncIterator[AsyncSession]:
     """Sesión + transacción SIN tenant: tablas globales (tenants, users, sessions) y, por RLS,
-    las membresías de `user_id` en todos sus tenants o la invitación de `invite_token_hash`.
+    las membresías de `user_id` en todos sus tenants, la invitación de `invite_token_hash` o el
+    link público de cotización de `quote_token_hash` (solo lectura).
 
     Commit al salir sin error; rollback si hay excepción.
     """
     async with get_sessionmaker()() as session, session.begin():
-        await set_context(session, user_id=user_id, invite_token_hash=invite_token_hash)
+        await set_context(
+            session, user_id=user_id, invite_token_hash=invite_token_hash, quote_token_hash=quote_token_hash,
+        )
         yield session
 
 

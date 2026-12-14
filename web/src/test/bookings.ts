@@ -5,7 +5,15 @@
  */
 import { http, HttpResponse } from "msw";
 
-import type { BookingDetail, BookingStatus, Shortage, Surcharge, Zone } from "@/features/bookings/api";
+import type {
+  BookingDetail,
+  BookingStatus,
+  QuoteLink,
+  QuoteTerms,
+  Shortage,
+  Surcharge,
+  Zone,
+} from "@/features/bookings/api";
 
 import { db, server } from "./server";
 
@@ -17,7 +25,41 @@ export const bk = {
   surcharges: [] as Surcharge[],
   /** Lo que devuelve el recálculo de logística (si no, la reserva tal cual). */
   recalculated: null as BookingDetail | null,
+  /** Link público activo por reserva. */
+  links: new Map<string, QuoteLink>(),
+  /** Condiciones guardadas (null = el texto por defecto). */
+  terms: null as string | null,
 };
+
+export const DEFAULT_TERMS =
+  "## Condiciones de la reserva\n\n- Esta cotización es válida hasta el {expires_on}.\n- La seña es de {deposit_amount}.";
+
+/** Como el backend: títulos, párrafos y viñetas, con valores de ejemplo. */
+export function termsPreview(text: string): QuoteTerms {
+  const rendered = text
+    .replaceAll("{business_name}", "Alfa Eventos")
+    .replaceAll("{expires_on}", "17/12/2026")
+    .replaceAll("{deposit_amount}", "$500.00")
+    .replaceAll("{deposit_percent}", "50 %")
+    .replaceAll("{total}", "$1,000.00");
+  const blocks: QuoteTerms["blocks"] = [];
+  for (const raw of rendered.split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) blocks.push({ type: "heading", text: line.replace(/^#+\s*/, ""), items: null });
+    else if (line.startsWith("- ")) {
+      const last = blocks.at(-1);
+      if (last?.type === "list") last.items?.push(line.slice(2));
+      else blocks.push({ type: "list", text: null, items: [line.slice(2)] });
+    } else blocks.push({ type: "paragraph", text: line, items: null });
+  }
+  return {
+    text,
+    rendered,
+    blocks,
+    variables: ["business_name", "expires_on", "deposit_amount", "deposit_percent", "total"],
+  };
+}
 
 let seq = 0;
 const newId = () => `ffffffff-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
@@ -144,6 +186,11 @@ export function makeBooking(extra: Partial<BookingDetail> = {}): BookingDetail {
     zone: null,
     logistics_edited: false,
     quote_expires_at: null,
+    quote_version: 0,
+    quote_issued_at: null,
+    accepted_at: null,
+    quote_link_active: false,
+    last_acceptance: null,
     payments: [],
     warnings: [],
     ...extra,
@@ -158,7 +205,21 @@ export function resetBookings() {
   bk.zones = [];
   bk.surcharges = [];
   bk.recalculated = null;
+  bk.links.clear();
+  bk.terms = null;
 }
+
+const settings = () => ({
+  deposit_percent: "50.00",
+  retain_deposit_on_cancel: true,
+  next_number: 13,
+  next_code: "R-0013",
+  quote_validity_days: 3,
+  setup_duration_minutes: 120,
+  teardown_duration_minutes: 30,
+  quote_terms: bk.terms,
+  contact_phone: null,
+});
 
 const error = (status: number, code: string, message: string, params: Record<string, unknown> = {}) =>
   HttpResponse.json({ error: { code, message, params } }, { status });
@@ -175,17 +236,100 @@ export function installBookingsApi() {
   });
   server.use(
     http.get("*/api/tenants/:slug/bookings/upcoming", () => HttpResponse.json([])),
-    http.get("*/api/tenants/:slug/bookings/settings", () =>
-      HttpResponse.json({
-        deposit_percent: "50.00",
-        retain_deposit_on_cancel: true,
-        next_number: 13,
-        next_code: "R-0013",
-        quote_validity_days: 3,
-        setup_duration_minutes: 120,
-        teardown_duration_minutes: 30,
-      }),
+    http.get("*/api/tenants/:slug/bookings/settings", () => HttpResponse.json(settings())),
+    http.patch("*/api/tenants/:slug/bookings/settings", async ({ request }) => {
+      const body = (await request.json()) as { quote_terms?: string | null };
+      if ("quote_terms" in body) bk.terms = body.quote_terms?.trim() ? body.quote_terms : null;
+      return HttpResponse.json(settings());
+    }),
+    http.get("*/api/tenants/:slug/bookings/settings/quote-terms/default", () =>
+      HttpResponse.json(termsPreview(DEFAULT_TERMS)),
     ),
+    http.post("*/api/tenants/:slug/bookings/settings/quote-terms/preview", async ({ request }) => {
+      const { text } = (await request.json()) as { text: string | null };
+      const unknown = [...(text ?? "").matchAll(/\{([^{}]*)\}/g)]
+        .map((m) => m[1] ?? "")
+        .filter((v) => !termsPreview("").variables.includes(v));
+      if (unknown.length) {
+        return error(
+          422,
+          "bookings.quote_terms_unknown_variable",
+          `Las condiciones usan variables que no existen: ${unknown.map((v) => `{${v}}`).join(", ")}.`,
+        );
+      }
+      return HttpResponse.json(termsPreview(text?.trim() ? text : DEFAULT_TERMS));
+    }),
+    http.get("*/api/tenants/:slug/bookings/:id/quote-link", ({ params }) =>
+      HttpResponse.json(bk.links.get(String(params.id)) ?? { active: false, url: null, created_at: null }),
+    ),
+    http.post("*/api/tenants/:slug/bookings/:id/quote-link", ({ params }) => {
+      const id = String(params.id);
+      const n = (bk.links.get(id)?.url?.length ?? 0) % 7;
+      const link = { active: true, url: `http://localhost/q/tok${n}${"x".repeat(40)}`, created_at: iso };
+      bk.links.set(id, link);
+      const b = bk.bookings.get(id);
+      if (b) bk.bookings.set(id, { ...b, quote_link_active: true });
+      return HttpResponse.json(link);
+    }),
+    http.delete("*/api/tenants/:slug/bookings/:id/quote-link", ({ params }) => {
+      const id = String(params.id);
+      bk.links.delete(id);
+      const b = bk.bookings.get(id);
+      if (b) bk.bookings.set(id, { ...b, quote_link_active: false });
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post("*/api/tenants/:slug/bookings/:id/renew", ({ params }) => {
+      const b = bk.bookings.get(String(params.id));
+      if (!b) return error(404, "bookings.booking_not_found", "No encontramos la reserva.");
+      const next: BookingDetail = {
+        ...b,
+        quote_version: b.quote_version + 1,
+        quote_expires_at: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+        accepted_at: null,
+      };
+      bk.bookings.set(b.id, next);
+      return HttpResponse.json(next);
+    }),
+    http.post("*/api/tenants/:slug/bookings/:id/confirm-with-deposit", async ({ params, request }) => {
+      const b = bk.bookings.get(String(params.id));
+      if (!b) return error(404, "bookings.booking_not_found", "No encontramos la reserva.");
+      const { amount, method, force } = (await request.json()) as {
+        amount: string;
+        method: "cash";
+        force?: boolean;
+      };
+      if (bk.shortages && !force) {
+        return error(
+          409,
+          "bookings.insufficient_stock",
+          "No hay stock suficiente para esas fechas: Arco dorado.",
+          {
+            names: "Arco dorado",
+            items: bk.shortages,
+          },
+        );
+      }
+      const next: BookingDetail = {
+        ...b,
+        status: "confirmed",
+        confirmed_at: iso,
+        deposit_paid: amount,
+        paid_total: amount,
+        payments: [
+          {
+            id: newId(),
+            kind: "deposit",
+            amount,
+            paid_on: "2026-12-14",
+            method,
+            note: null,
+            created_at: iso,
+          },
+        ],
+      };
+      bk.bookings.set(b.id, next);
+      return HttpResponse.json(next);
+    }),
     http.get("*/api/tenants/:slug/booking-zones", () => HttpResponse.json(bk.zones)),
     http.post("*/api/tenants/:slug/booking-zones", async ({ request }) => {
       const body = (await request.json()) as Partial<Zone>;
@@ -218,6 +362,15 @@ export function installBookingsApi() {
       return b
         ? HttpResponse.json(b)
         : error(404, "bookings.booking_not_found", "No encontramos la reserva.");
+    }),
+    http.patch("*/api/tenants/:slug/bookings/:id", async ({ params, request }) => {
+      const b = bk.bookings.get(String(params.id));
+      if (!b) return error(404, "bookings.booking_not_found", "No encontramos la reserva.");
+      const changes = (await request.json()) as Partial<BookingDetail> & { force?: boolean };
+      delete changes.force;
+      const next = { ...b, ...changes };
+      bk.bookings.set(b.id, next);
+      return HttpResponse.json(next);
     }),
     http.post("*/api/tenants/:slug/bookings/:id/transition", async ({ params, request }) => {
       const b = bk.bookings.get(String(params.id));

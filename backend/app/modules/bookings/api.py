@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.core.i18n import get_locale, t
-from app.modules.bookings import logistics, service
+from app.modules.bookings import api_public, logistics, quote, service
 from app.modules.bookings.schemas import (
     AvailabilityOut,
     BookingDetail,
@@ -28,8 +28,12 @@ from app.modules.bookings.schemas import (
     CustomerOut,
     CustomerPatchIn,
     CustomersPage,
+    DepositIn,
     LinesIn,
     PaymentIn,
+    QuoteLinkOut,
+    QuoteTermsIn,
+    QuoteTermsOut,
     SettingsOut,
     SettingsPatchIn,
     SurchargeIn,
@@ -122,6 +126,7 @@ async def list_bookings(
     customer_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=200, description="Número (R-0012), título o cliente")] = None,
     conflict: bool | None = None,
+    awaiting_deposit: Annotated[bool, Query(description="Cotizadas aceptadas por el cliente (falta la seña)")] = False,
     sort: BookingSort = "-number",
     limit: Limit = 50,
     offset: Offset = 0,
@@ -131,7 +136,7 @@ async def list_bookings(
     lo, hi = _bounds(ctx, start, end)
     f = service.BookingFilters(
         statuses=tuple(dict.fromkeys(status or ())), start=lo, end=hi, customer_id=customer_id, q=q,
-        conflict=conflict, sort=sort,
+        conflict=conflict, awaiting_deposit=awaiting_deposit, sort=sort,
     )
     return await service.list_bookings(ctx, f, limit, offset)
 
@@ -157,6 +162,18 @@ async def get_settings(ctx: Member) -> SettingsOut:
 @router.patch("/bookings/settings")
 async def update_settings(body: SettingsPatchIn, ctx: Manage) -> SettingsOut:
     return await service.update_settings(ctx, body.changes())
+
+
+@router.get("/bookings/settings/quote-terms/default")
+async def default_quote_terms(ctx: Member) -> QuoteTermsOut:
+    """Las condiciones por defecto en el idioma del negocio (con valores de ejemplo)."""
+    return await quote.terms_preview(ctx, None)
+
+
+@router.post("/bookings/settings/quote-terms/preview")
+async def preview_quote_terms(body: QuoteTermsIn, ctx: Manage) -> QuoteTermsOut:
+    """Vista previa con valores de ejemplo. 422 `bookings.quote_terms_unknown_variable`."""
+    return await quote.terms_preview(ctx, body.text)
 
 
 @router.get("/bookings/{booking_id}")
@@ -195,6 +212,49 @@ async def recalculate_logistics(booking_id: UUID, ctx: Sell, request: Request) -
     otro estado, 409 `bookings.logistics_frozen`). Pisa las editadas a mano: aviso
     `bookings.warning.logistics_overwritten`."""
     return await _with_messages(request, await service.recalculate_logistics(ctx, booking_id))
+
+
+@router.get("/bookings/{booking_id}/quote-link")
+async def get_quote_link(booking_id: UUID, ctx: Member) -> QuoteLinkOut:
+    """El link público activo de la cotización (`active: false` si no hay)."""
+    return await quote.get_link(ctx, booking_id)
+
+
+@router.post("/bookings/{booking_id}/quote-link")
+async def create_quote_link(booking_id: UUID, ctx: Sell) -> QuoteLinkOut:
+    """Genera el link (cotizada, confirmada o realizada; en borrador 409
+    `bookings.quote_link_not_quoted`). Si ya había uno, lo revoca: el viejo deja de andar."""
+    return await quote.create_link(ctx, booking_id)
+
+
+@router.delete("/bookings/{booking_id}/quote-link", status_code=204)
+async def revoke_quote_link(booking_id: UUID, ctx: Sell) -> Response:
+    await quote.revoke_link(ctx, booking_id)
+    return Response(status_code=204)
+
+
+@router.post("/bookings/{booking_id}/renew")
+async def renew_quote(booking_id: UUID, ctx: Sell, request: Request) -> BookingDetail:
+    """Cotizada: vence de nuevo (hoy + los días del negocio) y sube la versión."""
+    return await _with_messages(request, await quote.renew(ctx, booking_id))
+
+
+@router.post("/bookings/{booking_id}/confirm-with-deposit")
+async def confirm_with_deposit(booking_id: UUID, body: DepositIn, ctx: Sell, request: Request) -> BookingDetail:
+    """Registra la seña y confirma en una transacción. Sin stock: 409 `bookings.insufficient_stock`
+    y no queda el pago (o `force` con MANAGE)."""
+    payment = body.model_dump(exclude={"force"})
+    return await _with_messages(request, await quote.confirm_with_deposit(ctx, booking_id, payment, force=body.force))
+
+
+@router.get(
+    "/bookings/{booking_id}/pdf", response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}, "description": "La cotización en PDF"}},
+)
+async def booking_pdf(booking_id: UUID, ctx: Member) -> Response:
+    """La cotización en PDF (el mismo template que la página del cliente). Cualquier estado menos
+    borrador (409 `bookings.pdf_draft`)."""
+    return await api_public.pdf_response(await quote.console_view(ctx, booking_id))
 
 
 @router.post("/bookings/{booking_id}/payments", status_code=201)

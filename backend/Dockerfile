@@ -18,6 +18,13 @@ ENV UV_COMPILE_BYTECODE=1 \
 
 WORKDIR /app
 
+# WeasyPrint (PDF de la cotización): pango y harfbuzz del sistema. Las fuentes de la cotización
+# van en el repo (app/modules/bookings/public/fonts); DejaVu queda como respaldo de glifos.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+       fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 # Dependencias primero: esta capa se reusa mientras no cambie el lock.
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \

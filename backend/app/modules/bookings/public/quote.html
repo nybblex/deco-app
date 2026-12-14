@@ -1,0 +1,200 @@
+{#- La cotización para el cliente: el mismo template para la página (/q/{token}) y el PDF
+    (WeasyPrint, pdf=true). Sin JavaScript: aceptar es un formulario POST con redirect.
+    Colores: el theme base de la console (web/src/theme/tokens.json, "Rosé"). -#}
+<!DOCTYPE html>
+<html lang="{{ v.locale }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ t("label", code=v.code) }} · {{ v.business.name }}</title>
+<style>
+@font-face { font-family: "Inter"; src: url("{{ fonts }}/inter.woff2") format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Fraunces"; src: url("{{ fonts }}/fraunces.woff2") format("woff2"); font-weight: 100 900; }
+:root {
+  --bg: #FBF7F2; --surface: #FFFFFF; --blush: #F6E7E2; --blush-strong: #EFD8D1; --accent: #9C4A3A;
+  --success: #47664F; --success-bg: #E7EFE8; --warning: #7A5212; --warning-bg: #FBF0DA; --danger: #9B2C2C;
+  --danger-bg: #F9E3E1; --text: #3A2A26; --muted: #6E5A54; --border: #E6D9D2;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; }
+.page { max-width: 760px; margin: 0 auto; padding: 16px; }
+h1, h2, .brand { font-family: "Fraunces", Georgia, serif; font-weight: 600; line-height: 1.2; }
+h1 { font-size: 26px; margin: 4px 0 6px; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+p { margin: 0 0 8px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.brand { font-size: 20px; color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+.banner { border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; font-weight: 500; }
+.banner p:last-child { margin-bottom: 0; }
+.banner.ok { background: var(--success-bg); color: var(--success); }
+.banner.warn { background: var(--warning-bg); color: var(--warning); }
+.banner.bad { background: var(--danger-bg); color: var(--danger); }
+.btn { display: inline-block; border: 0; border-radius: 999px; padding: 10px 18px; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.btn.primary { background: var(--accent); color: #FFFFFF; }
+.btn.secondary { background: var(--blush); color: var(--text); }
+.btn.whatsapp { background: var(--success); color: #FFFFFF; }
+dl.when { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+dl.when dt { color: var(--muted); }
+dl.when dd { margin: 0; }
+table.lines { width: 100%; border-collapse: collapse; }
+table.lines th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 0 0 6px; border-bottom: 1px solid var(--border); }
+table.lines td { padding: 8px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.lines tr:last-child td { border-bottom: 0; }
+table.lines .num { text-align: right; white-space: nowrap; padding-left: 12px; }
+table.lines .qty { color: var(--muted); font-size: 13px; }
+.line { display: flex; gap: 10px; align-items: flex-start; }
+.line img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; flex: none; }
+.negative { color: var(--success); }
+.totals { width: 100%; border-collapse: collapse; }
+.totals td { padding: 4px 0; }
+.totals .num { text-align: right; white-space: nowrap; }
+.totals .grand td { font-size: 18px; font-weight: 700; }
+.totals .grand.sep td { border-top: 1px solid var(--border); padding-top: 8px; }
+.terms h3 { font-family: "Fraunces", Georgia, serif; font-size: 16px; margin: 12px 0 6px; }
+.terms h3:first-child { margin-top: 0; }
+.terms ul { margin: 0 0 8px; padding-left: 20px; }
+.terms li { margin-bottom: 4px; }
+form label { display: block; font-weight: 600; margin-bottom: 4px; }
+form input[type=text] { width: 100%; font: inherit; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: #FFFFFF; color: var(--text); }
+form .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 500; margin: 12px 0 16px; }
+form .check input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.error { background: var(--danger-bg); color: var(--danger); border-radius: 8px; padding: 8px 12px; margin-bottom: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+footer { color: var(--muted); font-size: 12px; text-align: center; padding: 8px 0 24px; }
+@media (min-width: 640px) { .page { padding: 24px; } h1 { font-size: 30px; } }
+{% if pdf %}
+@page { size: A4; margin: 14mm 14mm 16mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt "Inter", sans-serif; color: #6E5A54; } }
+body { background: #FFFFFF; font-size: 10pt; }
+.page { max-width: none; padding: 0; }
+h1 { font-size: 20pt; }
+.card { border: 0; padding: 0; border-radius: 0; margin-bottom: 14pt; }
+.card.box { border: 1px solid var(--border); padding: 10pt 12pt; border-radius: 8pt; }
+h2 { page-break-after: avoid; break-after: avoid; }
+table.lines thead { display: table-header-group; }
+table.lines tr, .totals, dl.when, .banner { page-break-inside: avoid; break-inside: avoid; }
+.terms li, .terms p { page-break-inside: avoid; break-inside: avoid; }
+.terms h3 { page-break-after: avoid; break-after: avoid; }
+.line img { width: 32pt; height: 32pt; }
+{% endif %}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top">
+    <div class="brand">{{ v.business.name }}</div>
+    {% if v.business.phone %}
+    <div class="small">
+      {% if v.business.whatsapp and not pdf %}<a class="btn whatsapp" href="{{ v.business.whatsapp }}" rel="noopener">{{ t("whatsapp") }}</a>
+      {% else %}<span class="muted">{{ t("contact") }}:</span> {{ v.business.phone }}{% endif %}
+    </div>
+    {% endif %}
+  </header>
+
+  {% if v.state == "expired" %}
+  <div class="banner bad" data-state="expired">
+    <p>{{ t("banner.expired", date=v.expires_on) }}</p>
+    {% if not pdf %}<p>{{ t("banner.expired_help") }}</p>
+    {% if v.renew_whatsapp %}<p><a class="btn whatsapp" href="{{ v.renew_whatsapp }}" rel="noopener">{{ t("whatsapp_renew") }}</a></p>{% endif %}{% endif %}
+  </div>
+  {% elif v.state == "confirmed" %}
+  <div class="banner ok" data-state="confirmed">
+    <p>{{ t("banner.confirmed") }}</p>
+    <p>{% if v.balance_due %}{{ t("banner.balance", balance=v.balance) }}{% else %}{{ t("banner.no_balance") }}{% endif %}</p>
+  </div>
+  {% elif v.state == "cancelled" %}
+  <div class="banner bad" data-state="cancelled"><p>{{ t("banner.cancelled") }}</p></div>
+  {% elif v.accepted %}
+  <div class="banner ok" data-state="accepted">
+    {% if just_accepted %}<p>{{ t("banner.accepted_now") }}</p>{% endif %}
+    <p>{{ t("banner.accepted", name=v.accepted.name, date=v.accepted.on, deposit=v.deposit) }}</p>
+  </div>
+  {% endif %}
+
+  <section class="card{% if pdf %} plain{% endif %}">
+    <p class="muted small">{{ t("label", code=v.code) }} · {{ t("issued_on", date=v.issued_on) }}</p>
+    <h1>{{ v.title }}</h1>
+    <p>{{ t("for", name=v.customer) }}</p>
+  </section>
+
+  <section class="card{% if pdf %} box{% endif %}">
+    <h2>{{ t("schedule") }}</h2>
+    <dl class="when">
+      <dt>{{ t("setup") }}</dt><dd>{{ v.setup }}</dd>
+      <dt>{{ t("event") }}</dt><dd>{{ t("event_range", start=v.event, end=v.event_end_time) }}</dd>
+      <dt>{{ t("pickup") }}</dt><dd>{{ t("pickup_until", when=v.pickup_end) }}</dd>
+      {% if v.zone %}<dt>{{ t("zone") }}</dt><dd>{{ v.zone }}</dd>{% endif %}
+      {% if v.venue %}<dt>{{ t("venue") }}</dt><dd>{{ v.venue }}</dd>{% endif %}
+    </dl>
+  </section>
+
+  {% for group, lines in v.groups %}
+  <section class="card{% if pdf %} plain{% endif %}" data-group="{{ group }}">
+    <h2>{{ t("group." ~ group) }}</h2>
+    <table class="lines">
+      <thead><tr><th>{{ t("col.description") }}</th><th class="num">{{ t("col.total") }}</th></tr></thead>
+      <tbody>
+      {% for l in lines %}
+        <tr>
+          <td><div class="line">{% if l.thumb %}<img src="{{ l.thumb }}" alt="">{% endif %}<div>
+            <div>{{ l.description }}</div>
+            {% if l.quantity != 1 or group == "items" %}<div class="qty">{{ l.quantity }} × {{ l.unit_price }}</div>{% endif %}
+          </div></div></td>
+          <td class="num{% if l.negative %} negative{% endif %}">{{ l.total }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endfor %}
+
+  <section class="card{% if pdf %} box{% endif %}">
+    <table class="totals">
+      {% if v.discount %}
+      <tr><td>{{ t("subtotal") }}</td><td class="num">{{ v.subtotal }}</td></tr>
+      <tr><td>{{ t("discount") }}</td><td class="num negative">-{{ v.discount }}</td></tr>
+      {% endif %}
+      <tr class="grand{% if v.discount %} sep{% endif %}"><td>{{ t("total") }}</td><td class="num" data-total>{{ v.total }}</td></tr>
+      <tr><td>{% if v.deposit_manual %}{{ t("deposit_fixed") }}{% else %}{{ t("deposit", percent=v.deposit_percent) }}{% endif %}</td><td class="num">{{ v.deposit }}</td></tr>
+      {% if v.paid %}<tr><td>{{ t("paid") }}</td><td class="num">{{ v.paid }}</td></tr>{% endif %}
+      <tr><td>{{ t("balance") }}</td><td class="num">{{ v.balance }}</td></tr>
+    </table>
+    {% if v.expires_on and v.state == "open" %}<p class="small muted" style="margin-top:8px">{{ t("expires_on", date=v.expires_on) }}</p>{% endif %}
+  </section>
+
+  <section class="card terms{% if pdf %} plain{% endif %}">
+    {% for b in v.terms %}
+      {% if b.type == "heading" %}<h3>{{ b.text }}</h3>
+      {% elif b.type == "list" %}<ul>{% for item in b["items"] %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% else %}<p>{{ b.text }}</p>{% endif %}
+    {% endfor %}
+  </section>
+
+  {% if not pdf %}
+  {% if v.state == "open" and not v.accepted %}
+  <section class="card" id="accept">
+    <h2>{{ t("accept.title") }}</h2>
+    <p>{{ t("accept.intro", deposit=v.deposit) }}</p>
+    {% if error %}<div class="error" role="alert">{{ error }}{% if reload %} <a href="{{ base }}">{{ t("reload") }}</a>{% endif %}</div>{% endif %}
+    <form method="post" action="{{ base }}/accept">
+      <input type="hidden" name="quote_version" value="{{ v.quote_version }}">
+      <label for="name">{{ t("accept.name") }}</label>
+      <input type="text" id="name" name="name" maxlength="120" autocomplete="name" required value="{{ name or '' }}">
+      <label class="check"><input type="checkbox" name="agree" value="1" required> <span>{{ t("accept.agree") }}</span></label>
+      <button class="btn primary" type="submit">{{ t("accept.submit") }}</button>
+    </form>
+  </section>
+  {% elif error %}
+  <div class="error" role="alert">{{ error }}{% if reload %} <a href="{{ base }}">{{ t("reload") }}</a>{% endif %}</div>
+  {% endif %}
+  <div class="actions" style="margin-bottom:16px"><a class="btn secondary" href="{{ base }}/pdf">{{ t("download_pdf") }}</a></div>
+  {% endif %}
+
+  <footer>{{ v.business.name }} · {{ t("label", code=v.code) }}</footer>
+</main>
+</body>
+</html>

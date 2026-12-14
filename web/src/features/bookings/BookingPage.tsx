@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { ChevronLeft, ClipboardCopy, EllipsisVertical } from "lucide-react";
+import { ChevronLeft, ClipboardCopy, EllipsisVertical, RefreshCw, Send } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -31,27 +31,35 @@ import {
   availabilityQuery,
   bookingKeys,
   bookingQuery,
+  confirmWithDeposit,
   createBooking,
+  createQuoteLink,
   customerQuery,
+  fetchBooking,
   INSUFFICIENT_STOCK,
   invalidateBookings,
   isActive,
   isLogistics,
   logisticsRecalculates,
+  quoteLinkQuery,
   recalculateLogistics,
+  renewQuote,
   replaceLines,
+  revokeQuoteLink,
   settingsQuery,
   transition,
   updateBooking,
   type BookingDetail,
   type BookingSettings,
   type BookingStatus,
+  type DepositIn,
   type Shortage,
 } from "./api";
 import { ExpiryBadge, StatusBadge } from "./Bits";
 import { CustomerSection } from "./CustomerSection";
 import { CancelDialog, StockDialog } from "./Dialogs";
 import {
+  clientVisibleChanged,
   createBody,
   draftFromBooking,
   draftFromDuplicate,
@@ -70,8 +78,9 @@ import {
 } from "./draft";
 import { LinesSection, type AvailabilityView } from "./LinesSection";
 import { LogisticsSection } from "./LogisticsSection";
-import { buildSummary, computeTotals } from "./logic";
+import { buildSummary, computeTotals, quoteExpiry } from "./logic";
 import { PaymentsSection } from "./PaymentsSection";
+import { AcceptanceBadge, DepositDialog, SendQuoteDialog } from "./QuoteSend";
 import type { NewBookingSearch } from "./search";
 import { DEFAULT_DURATIONS, msToIso, resolveWindow, type Durations } from "./time";
 import { useBookings } from "./useBookings";
@@ -83,12 +92,27 @@ import { WhenSection } from "./WhenSection";
  */
 const pendingStock = new Map<string, Shortage[]>();
 
-type Action = "save" | "quote" | "confirm" | "requote" | "complete" | "cancel" | "recalc";
+type Action =
+  | "save"
+  | "quote"
+  | "confirm"
+  | "deposit"
+  | "renew"
+  | "requote"
+  | "complete"
+  | "cancel"
+  | "recalc"
+  | "relink"
+  | "unlink";
 interface Run {
   action: Action;
   force?: boolean;
   cancel?: { reason: string; retain: boolean };
+  /** "Registrar seña y confirmar": los datos del pago. */
+  deposit?: Omit<DepositIn, "force">;
 }
+/** Confirmaciones antes de correr una acción: anular la aceptación del cliente o pisar logística editada. */
+type Guard = "invalidate" | "overwrite";
 
 /** /bookings/new y /bookings/{id}. */
 export function BookingPage() {
@@ -184,8 +208,11 @@ function BookingForm({
   });
   const [cancelling, setCancelling] = useState(false);
   const [requoting, setRequoting] = useState(false);
-  /** Acción en espera de confirmar que se pisan líneas de logística editadas a mano. */
-  const [overwrite, setOverwrite] = useState<Run | null>(null);
+  /** Acción en espera de una confirmación (y las que ya se aceptaron). */
+  const [guarded, setGuarded] = useState<{ run: Run; guard: Guard; ok: Guard[] } | null>(null);
+  const [depositing, setDepositing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [linkConfirm, setLinkConfirm] = useState<"relink" | "unlink" | null>(null);
   const leaving = useRef(false);
 
   // --------------------------------------------------------------- ventana y disponibilidad
@@ -283,7 +310,8 @@ function BookingForm({
   }
 
   const run = useMutation({
-    mutationFn: async ({ action, force = false, cancel }: Run) => {
+    mutationFn: async (vars: Run) => {
+      const { action, force = false, cancel } = vars;
       created.current = null;
       let current = booking;
       if (editable && (dirty || !booking)) current = await save(action === "save" && force);
@@ -298,6 +326,14 @@ function BookingForm({
       if (action === "requote") await go("quoted");
       if (action === "complete") await go("completed");
       if (action === "recalc") current = await recalculateLogistics(slug, current.id);
+      if (action === "renew") current = await renewQuote(slug, current.id);
+      if (action === "deposit" && vars.deposit) {
+        current = await confirmWithDeposit(slug, current.id, { ...vars.deposit, force });
+      }
+      if (action === "relink" || action === "unlink") {
+        await (action === "relink" ? createQuoteLink : revokeQuoteLink)(slug, current.id);
+        current = await fetchBooking(slug, current.id);
+      }
       if (action === "cancel" && cancel) {
         await go("cancelled", { cancel_reason: cancel.reason, deposit_retained: cancel.retain });
       }
@@ -308,7 +344,9 @@ function BookingForm({
       setStock(null);
       setCancelling(false);
       setRequoting(false);
-      setOverwrite(null);
+      setGuarded(null);
+      setDepositing(false);
+      setLinkConfirm(null);
       toast(t(`bookings.done.${vars.action}`));
       void invalidateBookings(qc, slug);
       if (!booking) {
@@ -341,7 +379,10 @@ function BookingForm({
         });
         return;
       }
-      if (shortages) setStock({ shortages, retry: vars });
+      if (shortages) {
+        setDepositing(false);
+        setStock({ shortages, retry: vars });
+      }
     },
   });
 
@@ -359,12 +400,29 @@ function BookingForm({
       setRequoting(true);
       return;
     }
-    // Se van a pisar líneas de logística que MANAGE editó a mano: avisar antes.
-    if (booking?.logistics_edited && (action === "recalc" || (editable && dirty && willRecalc))) {
-      setOverwrite({ action });
+    if (action === "deposit") {
+      setDepositing(true);
       return;
     }
-    run.mutate({ action });
+    if (action === "relink" || action === "unlink") {
+      setLinkConfirm(action);
+      return;
+    }
+    proceed({ action });
+  };
+  /** Corre la acción, pidiendo antes las confirmaciones que hagan falta (las de `ok` ya se dieron). */
+  const proceed = (r: Run, ok: Guard[] = []) => {
+    const saving = editable && dirty && !!booking;
+    // El cliente aceptó esta versión y lo que se va a guardar (o renovar) la cambia: se anula.
+    const invalidates =
+      booking?.status === "quoted" &&
+      !!booking.accepted_at &&
+      ((saving && clientVisibleChanged(base, form)) || r.action === "renew");
+    // Se van a pisar líneas de logística que MANAGE editó a mano.
+    const overwrites = !!booking?.logistics_edited && (r.action === "recalc" || (saving && willRecalc));
+    if (invalidates && !ok.includes("invalidate")) return setGuarded({ run: r, guard: "invalidate", ok });
+    if (overwrites && !ok.includes("overwrite")) return setGuarded({ run: r, guard: "overwrite", ok });
+    run.mutate(r);
   };
   const onSubmit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -377,24 +435,62 @@ function BookingForm({
     save: editable && dirty,
     quote: canSell && status === "draft",
     confirm: canSell && (status === "draft" || status === "quoted"),
+    deposit: canSell && status === "quoted",
+    renew:
+      canSell &&
+      status === "quoted" &&
+      !!booking?.quote_expires_at &&
+      quoteExpiry(booking.quote_expires_at, tz, now) !== "ok",
+    relink: canSell && !!booking?.quote_link_active,
+    unlink: canSell && !!booking?.quote_link_active,
     requote: canSell && status === "confirmed",
     complete: canSell && status === "confirmed" && ended,
     cancel: canSell && !!booking && isActive(status) && (status !== "confirmed" || canManage),
     duplicate: canSell && !!booking,
     recalc: canSell && !!booking && logisticsRecalculates(status) && (!!form.zoneId || !!booking.zone),
   };
+  // Cotizada y aceptada por el cliente: lo que sigue es registrar la seña.
   const primary: Action | null = can.save
     ? "save"
     : status === "draft" && can.quote
       ? "quote"
-      : status === "quoted" && can.confirm
-        ? "confirm"
-        : can.complete
-          ? "complete"
-          : null;
-  const secondary = (["quote", "confirm", "requote", "complete", "recalc", "cancel"] as const).filter(
-    (a) => a !== primary && can[a],
-  );
+      : can.deposit && booking?.accepted_at
+        ? "deposit"
+        : status === "quoted" && can.confirm
+          ? "confirm"
+          : can.complete
+            ? "complete"
+            : null;
+  const secondary = (
+    [
+      "quote",
+      "confirm",
+      "deposit",
+      "renew",
+      "requote",
+      "complete",
+      "recalc",
+      "relink",
+      "unlink",
+      "cancel",
+    ] as const
+  ).filter((a) => a !== primary && can[a]);
+  const link = useQuery({
+    ...quoteLinkQuery(slug, booking?.id ?? ""),
+    enabled: !!booking?.quote_link_active,
+  });
+  const openLink = useMutation({
+    mutationFn: async () => {
+      if (!booking) return;
+      if (!booking.quote_link_active) {
+        const created = await createQuoteLink(slug, booking.id);
+        qc.setQueryData(bookingKeys.quoteLink(slug, booking.id), created);
+        void invalidateBookings(qc, slug);
+      }
+    },
+    onSuccess: () => setSending(true),
+    onError: (err) => toast(err instanceof ApiError ? err.message : t("errors.title"), "danger"),
+  });
 
   const copySummary = async () => {
     if (!booking) return;
@@ -406,6 +502,7 @@ function BookingForm({
       eventEnd: booking.event_end,
       venue: booking.venue_address,
       zone: booking.zone?.name,
+      link: booking.quote_link_active ? link.data?.url : null,
       lines: booking.lines,
       totals: {
         total: booking.total,
@@ -450,9 +547,28 @@ function BookingForm({
           {booking?.status === "quoted" && booking.quote_expires_at ? (
             <ExpiryBadge expiresAt={booking.quote_expires_at} />
           ) : null}
+          {booking ? <AcceptanceBadge booking={booking} /> : null}
         </div>
         {booking ? (
           <div className="flex flex-wrap gap-2">
+            {booking.status === "quoted" && (canSell || booking.quote_link_active) ? (
+              <Button type="button" size="sm" onClick={() => openLink.mutate()} disabled={openLink.isPending}>
+                <Send aria-hidden />
+                {t("bookings.send.open")}
+              </Button>
+            ) : null}
+            {can.renew ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => trigger("renew")}
+                disabled={run.isPending}
+              >
+                <RefreshCw aria-hidden />
+                {t("bookings.actions.renew")}
+              </Button>
+            ) : null}
             <Button type="button" variant="outline" size="sm" onClick={() => void copySummary()}>
               <ClipboardCopy aria-hidden />
               {t("bookings.summary.copy")}
@@ -538,7 +654,8 @@ function BookingForm({
         onLine={(key, patch) =>
           setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }))
         }
-        canPickZone={editable}
+        canPickZone={editable && logisticsRecalculates(status)}
+        zoneFrozen={!!booking && status === "confirmed"}
         canEditLines={editable && canManage}
         willRecalc={willRecalc || (!booking && !!form.zoneId)}
       />
@@ -607,15 +724,51 @@ function BookingForm({
         onForce={() => stock && run.mutate({ ...stock.retry, force: true })}
       />
       <ConfirmDialog
-        open={!!overwrite}
-        onOpenChange={(o) => !o && setOverwrite(null)}
-        title={t("bookings.logistics.overwrite_title")}
-        description={t("bookings.logistics.overwrite_description")}
-        confirmLabel={t(overwrite?.action === "recalc" ? "bookings.actions.recalc" : "common.save")}
+        open={!!guarded}
+        onOpenChange={(o) => !o && setGuarded(null)}
+        title={
+          guarded?.guard === "invalidate"
+            ? t("bookings.acceptance.invalidate_title")
+            : t("bookings.logistics.overwrite_title")
+        }
+        description={
+          guarded?.guard === "invalidate"
+            ? t("bookings.acceptance.invalidate_description", {
+                name: booking?.last_acceptance?.customer_name ?? "",
+              })
+            : t("bookings.logistics.overwrite_description")
+        }
+        confirmLabel={t(
+          guarded?.run.action === "save"
+            ? "common.save"
+            : `bookings.actions.${guarded?.run.action ?? "save"}`,
+        )}
         pending={run.isPending}
         error={run.error}
-        onConfirm={() => overwrite && run.mutate(overwrite)}
+        onConfirm={() => guarded && proceed(guarded.run, [...guarded.ok, guarded.guard])}
       />
+      <ConfirmDialog
+        open={!!linkConfirm}
+        onOpenChange={(o) => !o && setLinkConfirm(null)}
+        title={t(`bookings.link.${linkConfirm ?? "relink"}_title`)}
+        description={t(`bookings.link.${linkConfirm ?? "relink"}_description`)}
+        confirmLabel={t(`bookings.actions.${linkConfirm ?? "relink"}`)}
+        danger={linkConfirm === "unlink"}
+        pending={run.isPending}
+        error={run.error}
+        onConfirm={() => linkConfirm && run.mutate({ action: linkConfirm })}
+      />
+      {booking && depositing ? (
+        <DepositDialog
+          open
+          onOpenChange={setDepositing}
+          booking={booking}
+          pending={run.isPending}
+          error={run.error instanceof ApiError && run.error.code === INSUFFICIENT_STOCK ? null : run.error}
+          onConfirm={(deposit) => proceed({ action: "deposit", deposit })}
+        />
+      ) : null}
+      {booking ? <SendQuoteDialog open={sending} onOpenChange={setSending} booking={booking} /> : null}
       <ConfirmDialog
         open={requoting}
         onOpenChange={setRequoting}

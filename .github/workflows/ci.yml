@@ -32,6 +32,10 @@ jobs:
       - name: uv sync
         run: uv sync --frozen
 
+      # WeasyPrint (PDF de la cotización) necesita pango del sistema.
+      - name: pango (WeasyPrint)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+
       # testcontainers levanta pgvector/pgvector:0.8.7-pg16-bookworm con el Docker del runner.
       - name: pytest
         run: uv run pytest

@@ -51,15 +51,19 @@ def membership(c: psycopg.Connection, tenant_id, user_id, role: str, status: str
     ).fetchone()[0]
 
 
-def set_ctx(c: psycopg.Connection, tenant_id=None, user_id=None, invite_token_hash: bytes | None = None) -> None:
+def set_ctx(
+    c: psycopg.Connection, tenant_id=None, user_id=None, invite_token_hash: bytes | None = None,
+    quote_token_hash: bytes | None = None,
+) -> None:
     """Mismo contexto que app.core.db.set_context (local a la transacción)."""
     c.execute(
         "SELECT set_config('app.tenant_id', %s, true), set_config('app.user_id', %s, true),"
-        " set_config('app.invite_token_hash', %s, true)",
+        " set_config('app.invite_token_hash', %s, true), set_config('app.quote_token_hash', %s, true)",
         (
             str(tenant_id) if tenant_id else "",
             str(user_id) if user_id else "",
             invite_token_hash.hex() if invite_token_hash else "",
+            quote_token_hash.hex() if quote_token_hash else "",
         ),
     )
 

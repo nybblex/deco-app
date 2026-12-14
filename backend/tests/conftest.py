@@ -174,9 +174,11 @@ async def make_client(app_db, monkeypatch):
     `origin=None` no manda el header Origin. Cada cliente tiene su propio cookie jar.
     """
     import httpx
+    from app.modules.bookings.quote import accept_limiter
     from app.modules.platform.auth import login_limiter
 
     login_limiter.reset()
+    accept_limiter.reset()
     clients = []
 
     async def make(base_url=PUBLIC_URL, ip="203.0.113.7", origin="default", app=None):
@@ -199,3 +201,4 @@ async def make_client(app_db, monkeypatch):
     for c in clients:
         await c.aclose()
     login_limiter.reset()
+    accept_limiter.reset()
