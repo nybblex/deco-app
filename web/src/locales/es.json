@@ -301,7 +301,7 @@
   "bookings.logistics.recalc_on_save": "La logística se calcula al guardar, con la zona y los horarios.",
   "bookings.logistics.title": "Logística",
   "bookings.logistics.zone": "Zona",
-  "bookings.logistics.zone_frozen": "La logística de una reserva confirmada queda fija. Para cambiar la zona, vuelve la reserva a cotización.",
+  "bookings.logistics.zone_frozen": "En las confirmadas la logística queda fija: para cambiar la zona, vuelve la reserva a cotización.",
   "bookings.logistics.zone_inactive": "{{name}} (desactivada)",
   "bookings.new_quote": "Nueva cotización",
   "bookings.payment_kind.balance": "Saldo",

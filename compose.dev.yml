@@ -39,7 +39,7 @@ x-backend: &backend
     MEDIA_S3_BUCKET: deco-media-dev
     MEDIA_S3_ACCESS_KEY_ID: dev
     MEDIA_S3_SECRET_ACCESS_KEY: dev-secret
-    PUBLIC_BASE_URL: http://localhost:8000
+    PUBLIC_BASE_URL: http://localhost:${DECO_API_PORT:-8000}
     # Solo desarrollo: la console de Vite (`pnpm dev`, :5173) y `pnpm preview` (:4173, lo usa el e2e)
     # pasan el chequeo de Origin. En los droplets no se define.
     EXTRA_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:4173
