@@ -9,6 +9,7 @@ template para la página y el PDF (WeasyPrint). Sin JavaScript.
 - Rate limit del POST por token y por IP, en memoria del proceso (`quote.accept_limiter`).
 """
 
+import mimetypes
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ HEADERS = {"X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store", "Re
 FORM_MAX = 4096
 
 router = APIRouter(include_in_schema=False)
+mimetypes.add_type("font/woff2", ".woff2")  # las fuentes de /q/assets (Python no siempre lo conoce)
 
 
 @lru_cache

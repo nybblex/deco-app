@@ -79,9 +79,12 @@ def effective(text: str | None, locale: str) -> str:
     return text or default_terms(locale)
 
 
-def render(text: str, values: dict[str, str]) -> str:
-    """Reemplaza las variables conocidas (las desconocidas no llegan: se validan al guardar)."""
-    return _VAR.sub(lambda m: values.get(m.group(1), m.group(0)), text)
+def render(text: str, values: dict[str, str | None]) -> str:
+    """Reemplaza las variables conocidas (las desconocidas no llegan: se validan al guardar).
+    Sin vencimiento (una reserva que nunca se cotizó con R3b), las líneas que lo usan no van."""
+    if values.get("expires_on") is None:
+        text = "\n".join(line for line in text.split("\n") if "{expires_on}" not in line)
+    return _VAR.sub(lambda m: values.get(m.group(1)) or m.group(0), text)
 
 
 def blocks(text: str) -> list[dict[str, Any]]:
@@ -186,10 +189,10 @@ def fmt_when(dt: datetime, locale: str) -> str:
 def values(
     *, business_name: str, expires_on: date | None, deposit_amount: Decimal, deposit_percent: Decimal,
     total: Decimal, currency: str, locale: str,
-) -> dict[str, str]:
+) -> dict[str, str | None]:
     return {
         "business_name": business_name,
-        "expires_on": fmt_date(expires_on, locale) if expires_on else "—",
+        "expires_on": fmt_date(expires_on, locale) if expires_on else None,
         "deposit_amount": fmt_money(deposit_amount, currency),
         "deposit_percent": fmt_percent(deposit_percent, locale),
         "total": fmt_money(total, currency),

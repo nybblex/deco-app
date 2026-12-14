@@ -30,12 +30,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import tenant_session
 from app.core.errors import DomainError
+from app.core.security import new_token, token_hash
 from app.modules.bookings import customers as cust
 from app.modules.bookings import logistics as lg
 from app.modules.bookings import service
-from app.core.security import new_token, token_hash
 from app.modules.bookings import terms as qt
-from app.modules.bookings.models import Acceptance, Booking, Customer, Payment, QuoteLink, TimeSurcharge, Zone
+from app.modules.bookings.models import (
+    Acceptance,
+    Booking,
+    Customer,
+    Payment,
+    QuoteLink,
+    TimeSurcharge,
+    Zone,
+)
 from app.modules.catalog import service as catalog
 from app.modules.catalog.seed_demo import DEMO_SLUG, SeedRefused
 from app.modules.platform import service as platform_service

@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
+from app.core.errors import DomainError
 from app.modules.bookings import quote
 from bookings_helpers import SV, Api, admin, at, custom, item, shop, world  # noqa: F401
 from pypdf import PdfReader
@@ -530,13 +531,24 @@ def test_rate_limit_por_ip_y_ventana():
     lim = quote.AcceptRateLimiter(per_token=3, per_ip=5, window_s=60, clock=lambda: now[0])
     for i in range(5):
         lim.hit(f"token-{i}", "1.1.1.1")  # 5 tokens distintos desde la misma IP
-    with pytest.raises(Exception) as e:
+    with pytest.raises(DomainError) as e:
         lim.hit("token-9", "1.1.1.1")
     assert e.value.code == "quote.too_many_attempts" and e.value.status_code == 429
     lim.hit("token-9", "2.2.2.2")  # otra IP sí
     for _ in range(2):
         lim.hit("token-9", "3.3.3.3")
-    with pytest.raises(Exception):
+    with pytest.raises(DomainError):
         lim.hit("token-9", "4.4.4.4")  # el token ya tuvo 3
     now[0] = 61
     lim.hit("token-9", "1.1.1.1")  # pasó la ventana
+
+
+def test_condiciones_sin_vencimiento_omiten_esas_lineas():
+    from decimal import Decimal
+
+    from app.modules.bookings import terms as qt
+
+    values = qt.values(business_name="Alfa", expires_on=None, deposit_amount=Decimal(10),
+                       deposit_percent=Decimal(50), total=Decimal(20), currency="USD", locale="es")
+    out = qt.render(qt.default_terms("es"), values)
+    assert "{" not in out and "válida hasta" not in out and "seña de $10.00" in out
