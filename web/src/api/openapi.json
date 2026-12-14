@@ -4406,6 +4406,18 @@
             }
           },
           {
+            "name": "awaiting_deposit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Cotizadas aceptadas por el cliente (falta la seña)",
+              "default": false,
+              "title": "Awaiting Deposit"
+            },
+            "description": "Cotizadas aceptadas por el cliente (falta la seña)"
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -4650,6 +4662,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/settings/quote-terms/default": {
+      "get": {
+        "tags": ["bookings"],
+        "summary": "Default Quote Terms",
+        "description": "Las condiciones por defecto en el idioma del negocio (con valores de ejemplo).",
+        "operationId": "default_quote_terms_api_tenants__slug__bookings_settings_quote_terms_default_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteTermsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/settings/quote-terms/preview": {
+      "post": {
+        "tags": ["bookings"],
+        "summary": "Preview Quote Terms",
+        "description": "Vista previa con valores de ejemplo. 422 `bookings.quote_terms_unknown_variable`.",
+        "operationId": "preview_quote_terms_api_tenants__slug__bookings_settings_quote_terms_preview_post",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteTermsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteTermsOut"
                 }
               }
             }
@@ -4935,6 +5039,306 @@
                   "$ref": "#/components/schemas/BookingDetail"
                 }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/{booking_id}/quote-link": {
+      "get": {
+        "tags": ["bookings"],
+        "summary": "Get Quote Link",
+        "description": "El link público activo de la cotización (`active: false` si no hay).",
+        "operationId": "get_quote_link_api_tenants__slug__bookings__booking_id__quote_link_get",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["bookings"],
+        "summary": "Create Quote Link",
+        "description": "Genera el link (cotizada, confirmada o realizada; en borrador 409\n`bookings.quote_link_not_quoted`). Si ya había uno, lo revoca: el viejo deja de andar.",
+        "operationId": "create_quote_link_api_tenants__slug__bookings__booking_id__quote_link_post",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteLinkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": ["bookings"],
+        "summary": "Revoke Quote Link",
+        "operationId": "revoke_quote_link_api_tenants__slug__bookings__booking_id__quote_link_delete",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/{booking_id}/renew": {
+      "post": {
+        "tags": ["bookings"],
+        "summary": "Renew Quote",
+        "description": "Cotizada: vence de nuevo (hoy + los días del negocio) y sube la versión.",
+        "operationId": "renew_quote_api_tenants__slug__bookings__booking_id__renew_post",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/{booking_id}/confirm-with-deposit": {
+      "post": {
+        "tags": ["bookings"],
+        "summary": "Confirm With Deposit",
+        "description": "Registra la seña y confirma en una transacción. Sin stock: 409 `bookings.insufficient_stock`\ny no queda el pago (o `force` con MANAGE).",
+        "operationId": "confirm_with_deposit_api_tenants__slug__bookings__booking_id__confirm_with_deposit_post",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepositIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenants/{slug}/bookings/{booking_id}/pdf": {
+      "get": {
+        "tags": ["bookings"],
+        "summary": "Booking Pdf",
+        "description": "La cotización en PDF (el mismo template que la página del cliente). Cualquier estado menos\nborrador (409 `bookings.pdf_draft`).",
+        "operationId": "booking_pdf_api_tenants__slug__bookings__booking_id__pdf_get",
+        "parameters": [
+          {
+            "name": "booking_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Booking Id"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La cotización en PDF",
+            "content": {
+              "application/pdf": {}
             }
           },
           "422": {
@@ -5788,6 +6192,26 @@
         "type": "object",
         "title": "AcceptIn"
       },
+      "AcceptanceOut": {
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "title": "Customer Name"
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Accepted At"
+          },
+          "quote_version": {
+            "type": "integer",
+            "title": "Quote Version"
+          }
+        },
+        "type": "object",
+        "required": ["customer_name", "accepted_at", "quote_version"],
+        "title": "AcceptanceOut"
+      },
       "AccountTokenOut": {
         "properties": {
           "email": {
@@ -6507,6 +6931,22 @@
             ],
             "title": "Quote Expires At"
           },
+          "quote_version": {
+            "type": "integer",
+            "title": "Quote Version"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6635,6 +7075,32 @@
             ],
             "title": "Deposit Retained"
           },
+          "quote_issued_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Issued At"
+          },
+          "quote_link_active": {
+            "type": "boolean",
+            "title": "Quote Link Active"
+          },
+          "last_acceptance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/LineOut"
@@ -6678,6 +7144,8 @@
           "has_conflict",
           "overbooking_forced",
           "quote_expires_at",
+          "quote_version",
+          "accepted_at",
           "created_at",
           "updated_at",
           "venue_notes",
@@ -6695,6 +7163,9 @@
           "cancelled_at",
           "cancel_reason",
           "deposit_retained",
+          "quote_issued_at",
+          "quote_link_active",
+          "last_acceptance",
           "lines",
           "payments",
           "warnings"
@@ -6945,6 +7416,22 @@
             ],
             "title": "Quote Expires At"
           },
+          "quote_version": {
+            "type": "integer",
+            "title": "Quote Version"
+          },
+          "accepted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -6977,6 +7464,8 @@
           "has_conflict",
           "overbooking_forced",
           "quote_expires_at",
+          "quote_version",
+          "accepted_at",
           "created_at",
           "updated_at"
         ],
@@ -8080,6 +8569,56 @@
         "type": "object",
         "required": ["items", "total", "limit", "offset"],
         "title": "CustomersPage"
+      },
+      "DepositIn": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d{1,10}(\\.\\d{1,2})?$",
+            "title": "Amount",
+            "description": "Monto decimal como string",
+            "examples": ["25.00"]
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid On"
+          },
+          "method": {
+            "type": "string",
+            "enum": ["transfer", "cash", "card", "other"],
+            "title": "Method"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["amount", "method"],
+        "title": "DepositIn",
+        "description": "Registrar seña y confirmar: los datos del pago (el tipo es siempre seña)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -10774,6 +11313,88 @@
         "required": ["email", "name", "platform_role"],
         "title": "PlatformUserIn"
       },
+      "QuoteLinkOut": {
+        "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": ["active", "url", "created_at"],
+        "title": "QuoteLinkOut"
+      },
+      "QuoteTermsIn": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "QuoteTermsIn"
+      },
+      "QuoteTermsOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "rendered": {
+            "type": "string",
+            "title": "Rendered"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/TermsBlock"
+            },
+            "type": "array",
+            "title": "Blocks"
+          },
+          "variables": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Variables"
+          }
+        },
+        "type": "object",
+        "required": ["text", "rendered", "blocks", "variables"],
+        "title": "QuoteTermsOut"
+      },
       "RelationCreatedOut": {
         "properties": {
           "item_id": {
@@ -10895,6 +11516,28 @@
           "teardown_duration_minutes": {
             "type": "integer",
             "title": "Teardown Duration Minutes"
+          },
+          "quote_terms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Terms"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone"
           }
         },
         "type": "object",
@@ -10905,7 +11548,9 @@
           "next_code",
           "quote_validity_days",
           "setup_duration_minutes",
-          "teardown_duration_minutes"
+          "teardown_duration_minutes",
+          "quote_terms",
+          "contact_phone"
         ],
         "title": "SettingsOut"
       },
@@ -10974,6 +11619,30 @@
               }
             ],
             "title": "Teardown Duration Minutes"
+          },
+          "quote_terms": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Terms"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone"
           }
         },
         "additionalProperties": false,
@@ -11613,6 +12282,43 @@
         "type": "object",
         "required": ["membership_id", "user_id", "name", "email", "status"],
         "title": "TenantPersonOut"
+      },
+      "TermsBlock": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["heading", "paragraph", "list"],
+            "title": "Type"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": ["type"],
+        "title": "TermsBlock"
       },
       "TransitionIn": {
         "properties": {
